@@ -1,0 +1,185 @@
+@import "tailwindcss";
+
+:root {
+  --pink-bg: #fff5f8;
+  --pink-card: #ffffff;
+  --pink-primary: #ff6b9d;
+  --pink-soft: #ff8fb1;
+  --pink-light: #ffe3ed;
+  --pink-border: #ffd1e2;
+  --mint: #7dd3c0;
+  --butter: #ffe08a;
+  --lavender: #c3b1e1;
+  --ink: #4a3540;
+  --ink-muted: #8c6d7d;
+  --input-bg: #fff9fb;
+  --input-border: #ffd6e5;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --pink-bg: #1e1622;
+  --pink-card: #2a1f30;
+  --pink-primary: #ff7aa8;
+  --pink-soft: #ff9bbd;
+  --pink-light: #3e2a45;
+  --pink-border: #4e3758;
+  --mint: #6bd4be;
+  --butter: #ffd978;
+  --lavender: #b8a0dc;
+  --ink: #fceef4;
+  --ink-muted: #c2a7b8;
+  --input-bg: #231929;
+  --input-border: #523b5e;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #ffb3cc transparent;
+}
+
+body {
+  margin: 0;
+  font-family:
+    'Nunito',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'YouYuan',
+    sans-serif;
+  background-color: var(--pink-bg);
+  color: var(--ink);
+  accent-color: var(--pink-primary);
+}
+
+:root[data-theme='dark'] .bg-\[\#FFF5F8\],
+:root[data-theme='dark'] .bg-\[\#FFF9FB\],
+:root[data-theme='dark'] .bg-white,
+:root[data-theme='dark'] .bg-white\/95,
+:root[data-theme='dark'] .bg-white\/80 {
+  background-color: var(--pink-card) !important;
+  color: var(--ink);
+}
+
+:root[data-theme='dark'] .bg-\[\#FFF2F6\],
+:root[data-theme='dark'] .bg-\[\#FFF0F5\],
+:root[data-theme='dark'] .bg-\[\#FFF0F6\] {
+  background-color: var(--pink-light) !important;
+}
+
+:root[data-theme='dark'] .text-\[\#4A3540\],
+:root[data-theme='dark'] .text-\[\#5C4150\],
+:root[data-theme='dark'] .text-\[\#6D5260\],
+:root[data-theme='dark'] .text-\[\#7A5969\] {
+  color: var(--ink) !important;
+}
+
+:root[data-theme='dark'] .text-\[\#8C6D7D\],
+:root[data-theme='dark'] .text-\[\#9A7A8B\] {
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme='dark'] .border-\[\#FFD6E5\],
+:root[data-theme='dark'] .border-\[\#FFD1E2\],
+:root[data-theme='dark'] .border-\[\#FFE3ED\],
+:root[data-theme='dark'] .border-\[\#FFDCE8\] {
+  border-color: var(--pink-border) !important;
+}
+
+.kawaii-card {
+  background: var(--pink-card);
+  border: 1.5px solid var(--pink-border);
+  border-radius: 18px;
+  box-shadow: 0 6px 20px rgba(255, 107, 157, 0.08);
+}
+
+.kawaii-btn-primary {
+  background: linear-gradient(135deg, #ff7aa8 0%, #ff5c93 100%);
+  color: #fff;
+  border-radius: 9999px;
+  box-shadow: 0 4px 12px rgba(255, 92, 147, 0.32);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.kawaii-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(255, 92, 147, 0.42);
+  filter: brightness(1.03);
+}
+
+.kawaii-btn-primary:active:not(:disabled) {
+  transform: translateY(0px) scale(0.98);
+}
+
+.kawaii-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.kawaii-btn-mint {
+  background: linear-gradient(135deg, #7dd3c0 0%, #57bfa8 100%);
+  color: #fff;
+  border-radius: 9999px;
+  box-shadow: 0 4px 12px rgba(87, 191, 168, 0.3);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.kawaii-btn-mint:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(87, 191, 168, 0.4);
+}
+
+.kawaii-input {
+  background: var(--input-bg);
+  border: 1.5px solid var(--input-border);
+  border-radius: 12px;
+  color: var(--ink);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kawaii-input:focus {
+  outline: none;
+  border-color: var(--pink-primary);
+  box-shadow: 0 0 0 3px rgba(255, 107, 157, 0.18);
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes popBounce {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.animate-float {
+  animation: floatSlow 2.8s ease-in-out infinite;
+}
+
+.animate-spin-slow {
+  animation: spinSlow 2.2s linear infinite;
+}
+
+.animate-pop {
+  animation: popBounce 0.7s ease-in-out infinite;
+}

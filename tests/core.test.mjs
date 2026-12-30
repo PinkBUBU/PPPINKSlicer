@@ -1,0 +1,199 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import JSZip from 'jszip'
+
+test('2D bin packing splits overflow models across multiple plates', async () => {
+  const { arrangeModelsAcrossPlates } = await import('../src/utils/autoArrange.ts')
+  const models = Array.from({ length: 5 }, (_, i) => ({
+    id: `m${i}`,
+    name: `part_${i}.stl`,
+    filePath: `part_${i}.stl`,
+    format: 'stl',
+    color: '#FF8FB1',
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    size: [90, 90, 20],
+    visible: true
+  }))
+
+  const res = arrangeModelsAcrossPlates(models, 180, 180, 8, 10)
+  assert.ok(res.plates.length >= 2, 'Expected 5x90mm models to overflow a 180x180 bed into >=2 plates')
+  const totalOut = res.plates.reduce((s, p) => s + p.length, 0)
+  assert.equal(totalOut, 5, 'All 5 models should be preserved across plates')
+})
+
+test('getRotatedModelBounds & isModelOutOfBounds handle asymmetric 90-degree rotation accurately', async () => {
+  const { getRotatedModelBounds, isModelOutOfBounds } = await import('../src/utils/geometryBounds.ts')
+  // 20x20x120mm tall pillar rotated 90 deg around Y (printer roll) -> spans X=[0..120] (asymmetric!)
+  const model = {
+    position: [0, 0, 0],
+    size: [20, 20, 120],
+    rotation: [0, 90, 0],
+    scale: [1, 1, 1]
+  }
+  const b = getRotatedModelBounds(model)
+  assert.ok(b.width >= 119.9, `Expected rotated width ~120mm, got ${b.width}`)
+  assert.ok(b.height <= 20.1, `Expected rotated height ~20mm, got ${b.height}`)
+  assert.ok(b.bedLiftY > 0, `Expected positive bedLiftY to prevent sinking into bed, got ${b.bedLiftY}`)
+  // Tip reaches +/-120mm which exceeds a 180mm bed's halfWidth (90mm)!
+  assert.equal(
+    isModelOutOfBounds(model, { bedWidth: 180, bedDepth: 180 }),
+    true,
+    'Asymmetric tip extending past +90mm/-90mm must be detected as out-of-bounds!'
+  )
+})
+
+test('generateConfigIni includes layer_gcode=G92 E0 for relative E and parseGcodeStats works', async () => {
+  const { generateConfigIni, parseGcodeStats } = await import('../electron/slicer.ts')
+  const { BAMBU_PRINTERS, BAMBU_FILAMENTS, BAMBU_PROCESSES } = await import('../electron/presets.ts')
+
+  const printer = BAMBU_PRINTERS[0]
+  const filament = BAMBU_FILAMENTS[0]
+  const proc = BAMBU_PROCESSES[3]
+
+  const ini = generateConfigIni(printer, 'cool_plate', filament, proc, ';TEST\n{if layer_z >= 2}M104 S210{endif}')
+  assert.match(ini, /use_relative_e_distances = 1/)
+  assert.match(ini, /layer_gcode = G92 E0/)
+  assert.match(ini, /bed_temperature = 45/) // 65 - 20 cool_plate offset
+  assert.match(ini, /before_layer_gcode = ;TEST\\n\{if layer_z >= 2\}M104 S210\{endif\}/)
+
+  const fakeGcode = [
+    ';LAYER_CHANGE',
+    'G1 X10 Y10 E1',
+    ';LAYER_CHANGE',
+    'G1 X20 Y20 E2',
+    '; filament used [mm] = 2500.00',
+    '; filament used [g] = 7.50',
+    '; estimated printing time (normal mode) = 25m 10s'
+  ].join('\n')
+
+  const stats = parseGcodeStats(fakeGcode, 120)
+  assert.equal(stats.layerCount, 2)
+  assert.equal(stats.filamentGrams, 7.5)
+  assert.equal(stats.filamentMeters, 2.5)
+  assert.equal(stats.estimatedTime, '25m 10s')
+  assert.equal(stats.estimatedCost, 0.9)
+})
+
+test('generateCalibrationModel outputs valid STL and real layer G-code for all 3 modes', async () => {
+  const { generateCalibrationModel } = await import('../electron/calibration.ts')
+
+  const temp = generateCalibrationModel({ type: 'temp_tower', startTemp: 230, endTemp: 200, stepTemp: 10 })
+  assert.ok(fs.existsSync(temp.filePath))
+  assert.match(temp.beforeLayerGcode, /M104 S230/)
+  assert.match(temp.beforeLayerGcode, /M104 S200/)
+
+  const flow = generateCalibrationModel({ type: 'flow_rate' })
+  assert.ok(fs.existsSync(flow.filePath))
+  assert.match(flow.beforeLayerGcode, /M221 S90/)
+  assert.match(flow.beforeLayerGcode, /M221 S110/)
+
+  const pa = generateCalibrationModel({ type: 'pressure_advance' })
+  assert.ok(fs.existsSync(pa.filePath))
+  assert.match(pa.beforeLayerGcode, /M900 K0\.00/)
+  assert.match(pa.beforeLayerGcode, /M900 K0\.10/)
+})
+
+test('Real PrusaSlicer CLI integration: slices temp tower & multi-object standard 3MF cleanly', async (t) => {
+  const slicerExe = 'E:\\PrusaSlicer\\prusa-slicer-console.exe'
+  if (!fs.existsSync(slicerExe)) {
+    t.skip('PrusaSlicer CLI not installed on this runner')
+    return
+  }
+
+  const { generateConfigIni, parseGcodeStats } = await import('../electron/slicer.ts')
+  const { generateCalibrationModel } = await import('../electron/calibration.ts')
+  const { BAMBU_PRINTERS, BAMBU_FILAMENTS, BAMBU_PROCESSES } = await import('../electron/presets.ts')
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pppink-cli-test-'))
+  try {
+    // 1. Slice Temperature Tower with real layer_gcode=G92 E0 + before_layer_gcode
+    const cal = generateCalibrationModel({ type: 'temp_tower', startTemp: 230, endTemp: 200, stepTemp: 10 })
+    const iniPath = path.join(workDir, 'temp.ini')
+    const outGcode = path.join(workDir, 'temp.gcode')
+    fs.writeFileSync(
+      iniPath,
+      generateConfigIni(BAMBU_PRINTERS[0], 'textured_pei', BAMBU_FILAMENTS[0], BAMBU_PROCESSES[3], cal.beforeLayerGcode)
+    )
+    const r1 = spawnSync(slicerExe, ['--load', iniPath, '--export-gcode', '--output', outGcode, cal.filePath], {
+      encoding: 'utf-8'
+    })
+    assert.equal(r1.status, 0)
+    assert.ok(fs.existsSync(outGcode), 'Expected temp.gcode to be created')
+    const g1 = fs.readFileSync(outGcode, 'utf-8')
+    assert.match(g1, /^M104 S230$/m)
+    assert.match(g1, /^M104 S210$/m)
+    assert.match(g1, /^M104 S200$/m)
+    const stats = parseGcodeStats(g1, 119)
+    assert.ok(stats.layerCount > 50)
+    assert.ok(stats.filamentGrams > 0)
+
+    // 2. Slice a standard multi-object 3MF with --dont-arrange and verify both objects stay separate!
+    const boxXml = (id, name) => `
+      <object id="${id}" name="${name}" type="model">
+        <mesh>
+          <vertices>
+            <vertex x="-10" y="-10" z="0" /><vertex x="10" y="-10" z="0" />
+            <vertex x="10" y="10" z="0" /><vertex x="-10" y="10" z="0" />
+            <vertex x="-10" y="-10" z="10" /><vertex x="10" y="-10" z="10" />
+            <vertex x="10" y="10" z="10" /><vertex x="-10" y="10" z="10" />
+          </vertices>
+          <triangles>
+            <triangle v1="0" v2="2" v3="1" /><triangle v1="0" v2="3" v3="2" />
+            <triangle v1="4" v2="5" v3="6" /><triangle v1="4" v2="6" v3="7" />
+            <triangle v1="0" v2="1" v3="5" /><triangle v1="0" v2="5" v3="4" />
+            <triangle v1="2" v2="3" v3="7" /><triangle v1="2" v2="7" v3="6" />
+            <triangle v1="3" v2="0" v3="4" /><triangle v1="3" v2="4" v3="7" />
+            <triangle v1="1" v2="2" v3="6" /><triangle v1="1" v2="6" v3="5" />
+          </triangles>
+        </mesh>
+      </object>`
+
+    const modelXml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>${boxXml(1, 'CubeLeft')}${boxXml(2, 'CubeRight')}</resources>
+  <build>
+    <item objectid="1" transform="1 0 0 0 1 0 0 0 1 50 90 0" />
+    <item objectid="2" transform="1 0 0 0 1 0 0 0 1 130 90 0" />
+  </build>
+</model>`
+
+    const zip = new JSZip()
+    zip.file(
+      '[Content_Types].xml',
+      `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`
+    )
+    zip.file(
+      '_rels/.rels',
+      `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`
+    )
+    zip.file('3D/3dmodel.model', modelXml)
+
+    const threeMfPath = path.join(workDir, 'multi.3mf')
+    const outMulti = path.join(workDir, 'multi.gcode')
+    fs.writeFileSync(threeMfPath, await zip.generateAsync({ type: 'nodebuffer' }))
+
+    const iniPlain = path.join(workDir, 'plain.ini')
+    fs.writeFileSync(
+      iniPlain,
+      generateConfigIni(BAMBU_PRINTERS[0], 'textured_pei', BAMBU_FILAMENTS[0], BAMBU_PROCESSES[3])
+    )
+    const r2 = spawnSync(
+      slicerExe,
+      ['--load', iniPlain, '--export-gcode', '--dont-arrange', '--output', outMulti, threeMfPath],
+      { encoding: 'utf-8' }
+    )
+    assert.equal(r2.status, 0)
+    assert.ok(fs.existsSync(outMulti), 'Expected multi.gcode to be created from standard 3MF')
+    const g2 = fs.readFileSync(outMulti, 'utf-8')
+    assert.match(g2, /; printing object CubeLeft/i)
+    assert.match(g2, /; printing object CubeRight/i)
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true })
+  }
+})

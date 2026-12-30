@@ -1,0 +1,25 @@
+appId: com.pppinkslicer.app
+productName: PPPINKSlicer
+directories:
+  buildResources: resources
+  output: release
+files:
+  - out/**/*
+  - resources/icon.png
+  - package.json
+  - "!node_modules/**/*"
+win:
+  icon: resources/icon.ico
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+mac:
+  target:
+    - dmg
+linux:
+  target:
+    - AppImage
