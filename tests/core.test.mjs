@@ -159,6 +159,40 @@ test('splitGeometryAtHeight splits a 30x30x24mm cube cleanly into two 12mm halve
   assert.equal(res.upperSize[2], 12)
   res.lower.dispose()
   res.upper.dispose()
+
+  // Hollow ring extrusion: ear-clipping cap must preserve the center hole at (0, 0)!
+  const outer = new THREE.Shape()
+  outer.moveTo(-20, -20)
+  outer.lineTo(20, -20)
+  outer.lineTo(20, 20)
+  outer.lineTo(-20, 20)
+  outer.closePath()
+  const hole = new THREE.Path()
+  hole.moveTo(-8, -8)
+  hole.lineTo(-8, 8)
+  hole.lineTo(8, 8)
+  hole.lineTo(8, -8)
+  hole.closePath()
+  outer.holes.push(hole)
+
+  const ring = new THREE.ExtrudeGeometry(outer, { depth: 20, bevelEnabled: false })
+  ring.rotateX(-Math.PI / 2) // Y-up: Y in [0..20]
+  const cutRing = splitGeometryAtHeight(ring, 10)
+  ring.dispose()
+
+  assert.ok(cutRing.lower && cutRing.upper)
+  // Verify NO cap vertex sits at the empty hole center (0, 10, 0)
+  const lowPos = cutRing.lower.getAttribute('position')
+  let centerHit = false
+  for (let i = 0; i < lowPos.count; i++) {
+    if (Math.abs(lowPos.getX(i)) < 1 && Math.abs(lowPos.getZ(i)) < 1) {
+      centerHit = true
+      break
+    }
+  }
+  assert.equal(centerHit, false, 'Ear-clipping cap must NOT seal the hollow center with a centroid vertex')
+  cutRing.lower.dispose()
+  cutRing.upper.dispose()
 })
 
 test('splitConnectedComponents separates two disjoint shells and computeAutoOrient flips overhang T-shape', async () => {

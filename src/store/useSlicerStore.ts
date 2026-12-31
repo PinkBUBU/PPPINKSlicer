@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { create } from 'zustand'
 import JSZip from 'jszip'
 import type {
@@ -591,8 +592,42 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     const geo = getCachedGeometry(modelId)
     if (!geo) return
 
-    const localCutY = cutHeightMm / Math.max(0.05, target.scale[1])
-    const res = splitGeometryAtHeight(geo, localCutY)
+    // Bake current rotation & scale before cutting so horizontal Z-cut is 100% WYSIWYG even after Auto-Orient!
+    const hasRot =
+      Math.abs(target.rotation[0]) > 0.01 ||
+      Math.abs(target.rotation[1]) > 0.01 ||
+      Math.abs(target.rotation[2]) > 0.01
+    let workingGeo = geo
+    let workingCutY = cutHeightMm / Math.max(0.05, target.scale[1])
+    let resetTransform = false
+
+    if (hasRot) {
+      workingGeo = geo.clone()
+      const euler = new THREE.Euler(
+        THREE.MathUtils.degToRad(target.rotation[0]),
+        THREE.MathUtils.degToRad(target.rotation[2]),
+        THREE.MathUtils.degToRad(target.rotation[1]),
+        'XYZ'
+      )
+      const mat = new THREE.Matrix4().compose(
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Quaternion().setFromEuler(euler),
+        new THREE.Vector3(target.scale[0], target.scale[1], target.scale[2])
+      )
+      workingGeo.applyMatrix4(mat)
+      workingGeo.computeBoundingBox()
+      if (workingGeo.boundingBox) {
+        const c = new THREE.Vector3()
+        workingGeo.boundingBox.getCenter(c)
+        workingGeo.translate(-c.x, -workingGeo.boundingBox.min.y, -c.z)
+      }
+      workingCutY = cutHeightMm
+      resetTransform = true
+    }
+
+    const res = splitGeometryAtHeight(workingGeo, workingCutY)
+    if (workingGeo !== geo) workingGeo.dispose()
+
     const nextModels: PlateModel[] = []
     const baseName = target.name.replace(/\.[^.]+$/, '')
 
@@ -604,6 +639,8 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
         id: lowerId,
         name: `${baseName}_下.stl`,
         size: res.lowerSize,
+        rotation: resetTransform ? [0, 0, 0] : target.rotation,
+        scale: resetTransform ? [1, 1, 1] : target.scale,
         position: [target.position[0], target.position[1], 0]
       })
     } else if (res.lower) {
@@ -613,12 +650,17 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     if ((keep === 'both' || keep === 'upper') && res.upper) {
       const upperId = `${target.id}_up_${Date.now()}`
       setCachedGeometry(upperId, res.upper)
-      const shiftX = keep === 'both' ? Math.max(30, target.size[0] * target.scale[0] + 12) : 0
+      const shiftX =
+        keep === 'both'
+          ? Math.max(30, (resetTransform ? res.upperSize[0] : target.size[0] * target.scale[0]) + 12)
+          : 0
       nextModels.push({
         ...target,
         id: upperId,
         name: `${baseName}_上.stl`,
         size: res.upperSize,
+        rotation: resetTransform ? [0, 0, 0] : target.rotation,
+        scale: resetTransform ? [1, 1, 1] : target.scale,
         color: keep === 'both' ? '#7DD3C0' : target.color,
         position: [target.position[0] + shiftX, target.position[1], 0]
       })
@@ -659,7 +701,36 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     const geo = getCachedGeometry(modelId)
     if (!geo) return
 
-    const parts = splitConnectedComponents(geo)
+    const hasRot =
+      Math.abs(target.rotation[0]) > 0.01 ||
+      Math.abs(target.rotation[1]) > 0.01 ||
+      Math.abs(target.rotation[2]) > 0.01
+    let workingGeo = geo
+    if (hasRot) {
+      workingGeo = geo.clone()
+      const euler = new THREE.Euler(
+        THREE.MathUtils.degToRad(target.rotation[0]),
+        THREE.MathUtils.degToRad(target.rotation[2]),
+        THREE.MathUtils.degToRad(target.rotation[1]),
+        'XYZ'
+      )
+      const mat = new THREE.Matrix4().compose(
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Quaternion().setFromEuler(euler),
+        new THREE.Vector3(target.scale[0], target.scale[1], target.scale[2])
+      )
+      workingGeo.applyMatrix4(mat)
+      workingGeo.computeBoundingBox()
+      if (workingGeo.boundingBox) {
+        const c = new THREE.Vector3()
+        workingGeo.boundingBox.getCenter(c)
+        workingGeo.translate(-c.x, -workingGeo.boundingBox.min.y, -c.z)
+      }
+    }
+
+    const parts = splitConnectedComponents(workingGeo)
+    if (workingGeo !== geo) workingGeo.dispose()
+
     if (parts.length <= 1) {
       parts.forEach((p) => p.geometry.dispose())
       set({
@@ -683,10 +754,12 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
         id: partId,
         name: `${baseName}_${idx + 1}.stl`,
         size: part.size,
+        rotation: hasRot ? [0, 0, 0] : target.rotation,
+        scale: hasRot ? [1, 1, 1] : target.scale,
         color: palette[idx % palette.length],
         position: [
-          +(target.position[0] + part.offsetBedXY[0] * target.scale[0]).toFixed(2),
-          +(target.position[1] + part.offsetBedXY[1] * target.scale[2]).toFixed(2),
+          +(target.position[0] + part.offsetBedXY[0] * (hasRot ? 1 : target.scale[0])).toFixed(2),
+          +(target.position[1] + part.offsetBedXY[1] * (hasRot ? 1 : target.scale[2])).toFixed(2),
           0
         ]
       }
@@ -858,14 +931,20 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     const printer = state.printers.find((p) => p.id === state.selectedPrinterId)
     if (!printer) return
 
+    // For circular Delta beds, constrain packing to the inscribed safe square (diameter / sqrt(2)) so corners stay inside the circle!
+    const packW =
+      printer.bedShape === 'circular'
+        ? Math.floor(printer.bedWidth / Math.SQRT2)
+        : printer.bedWidth
+    const packD =
+      printer.bedShape === 'circular'
+        ? Math.floor(printer.bedDepth / Math.SQRT2)
+        : printer.bedDepth
+
     if (!allPlates) {
       const active = state.plates.find((p) => p.id === state.activePlateId)
       if (!active || active.locked || active.models.length === 0) return
-      const { plates: packed } = arrangeModelsAcrossPlates(
-        active.models,
-        printer.bedWidth,
-        printer.bedDepth
-      )
+      const { plates: packed } = arrangeModelsAcrossPlates(active.models, packW, packD)
       if (packed.length === 0) return
 
       const runningPlates = [...state.plates]
@@ -902,11 +981,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     const unlockedModels = state.plates.filter((p) => !p.locked).flatMap((p) => p.models)
     if (unlockedModels.length === 0) return
 
-    const { plates: packed } = arrangeModelsAcrossPlates(
-      unlockedModels,
-      printer.bedWidth,
-      printer.bedDepth
-    )
+    const { plates: packed } = arrangeModelsAcrossPlates(unlockedModels, packW, packD)
     const runningPlates = [...lockedPlates]
     const newUnlocked: PrintPlate[] = []
     for (const group of packed) {
@@ -1121,7 +1196,8 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
         const plate = targets[i]
         const visibleModels = plate.models.filter((m) => m.visible)
         const baked3mfBase64 =
-          (await buildPlate3mfBase64(visibleModels, printer)) ?? undefined
+          (await buildPlate3mfBase64(visibleModels, printer, Boolean(state.process.spiralVase))) ??
+          undefined
         if (sliceAbortRequested) break
 
         const effectivePrinter: PrinterPreset = {

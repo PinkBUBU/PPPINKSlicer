@@ -1,4 +1,5 @@
 import dgram from 'dgram'
+import os from 'os'
 import type { DiscoveredPrinter, PrinterProtocol } from './shared.ts'
 
 const MDNS_ADDR = '224.0.0.251'
@@ -256,22 +257,45 @@ export async function discoverLanPrinters(timeoutMs = 2500): Promise<DiscoveredP
       })
 
       socket.bind(0, () => {
-        try {
-          socket?.setMulticastTTL(255)
-          const query = buildMdnsQuery(DEFAULT_SERVICES)
-          socket?.send(query, 0, query.length, MDNS_PORT, MDNS_ADDR)
-          setTimeout(() => {
-            if (!finished) {
+        const query = buildMdnsQuery(DEFAULT_SERVICES)
+        // Collect all non-internal IPv4 interfaces so multi-NIC Windows machines (WSL/Hyper-V/VPN) still broadcast on physical LANs
+        const ipv4Ifaces: string[] = []
+        const nets = os.networkInterfaces()
+        for (const list of Object.values(nets)) {
+          for (const info of list ?? []) {
+            if (info.family === 'IPv4' && !info.internal && info.address) {
+              ipv4Ifaces.push(info.address)
+            }
+          }
+        }
+
+        const sendAll = () => {
+          if (finished || !socket) return
+          try {
+            socket.setMulticastTTL(255)
+          } catch {
+            // ignore
+          }
+          if (ipv4Ifaces.length > 0) {
+            for (const addr of ipv4Ifaces) {
               try {
-                socket?.send(query, 0, query.length, MDNS_PORT, MDNS_ADDR)
+                socket.setMulticastInterface(addr)
+                socket.send(query, 0, query.length, MDNS_PORT, MDNS_ADDR)
               } catch {
-                // ignore
+                // ignore restricted/virtual interface errors
               }
             }
-          }, 600)
-        } catch {
-          // ignore send errors on restricted interfaces
+          } else {
+            try {
+              socket.send(query, 0, query.length, MDNS_PORT, MDNS_ADDR)
+            } catch {
+              // ignore
+            }
+          }
         }
+
+        sendAll()
+        setTimeout(sendAll, 600)
       })
 
       setTimeout(finish, timeoutMs)

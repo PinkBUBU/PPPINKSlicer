@@ -1,6 +1,6 @@
 {
   "name": "pppinkslicer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "PPPINKSlicer — A modern, multi-plate 3D printing slicer powered by PrusaSlicer CLI.",
   "main": "./out/main/index.js",
   "author": "PPPINKSlicer Contributors",
@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "dist": "electron-vite build && electron-builder --win",
+    "dist": "electron-vite build && electron-builder --win --publish never",
     "preview": "electron-vite preview",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/core.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"

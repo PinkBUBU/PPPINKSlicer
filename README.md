@@ -1,6 +1,6 @@
 # 🍡 PPPINKSlicer
 
-[![Version](https://img.shields.io/badge/version-v1.0.0-ff6b9d?style=flat-square)](https://github.com/PinkBUBU/PPPINKSlicer/releases)
+[![Version](https://img.shields.io/badge/version-v1.0.1-ff6b9d?style=flat-square)](https://github.com/PinkBUBU/PPPINKSlicer/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7dd3c0?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows-b8a4ff?style=flat-square)](https://github.com/PinkBUBU/PPPINKSlicer/releases)
 

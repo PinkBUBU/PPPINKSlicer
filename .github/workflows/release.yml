@@ -20,7 +20,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
-      - run: npm run dist
+      - run: npm run build
+      - run: npx electron-builder --win --publish never
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

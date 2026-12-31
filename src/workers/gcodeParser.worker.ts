@@ -15,6 +15,7 @@ export interface GcodeWorkerRequest {
   gcode: string
   bedW: number
   bedD: number
+  originCenter?: boolean
 }
 
 export interface GcodeWorkerResponse {
@@ -28,9 +29,9 @@ export interface GcodeWorkerResponse {
 }
 
 self.onmessage = (event: MessageEvent<GcodeWorkerRequest>) => {
-  const { gcode, bedW, bedD } = event.data
-  const halfW = bedW / 2
-  const halfD = bedD / 2
+  const { gcode, bedW, bedD, originCenter } = event.data
+  const halfW = originCenter ? 0 : bedW / 2
+  const halfD = originCenter ? 0 : bedD / 2
 
   // Dynamic growable typed buffers to avoid allocating millions of JS objects
   let capacity = 32768

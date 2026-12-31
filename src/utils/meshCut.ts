@@ -14,11 +14,139 @@ function pushTri(arr: number[], a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vec
 function intersectAtY(a: THREE.Vector3, b: THREE.Vector3, y: number): THREE.Vector3 {
   const denom = b.y - a.y
   const t = Math.abs(denom) < 1e-9 ? 0.5 : (y - a.y) / denom
-  return new THREE.Vector3(
-    a.x + (b.x - a.x) * t,
-    y,
-    a.z + (b.z - a.z) * t
-  )
+  return new THREE.Vector3(a.x + (b.x - a.x) * t, y, a.z + (b.z - a.z) * t)
+}
+
+function pointInPolygon2D(pt: THREE.Vector2, poly: THREE.Vector2[]): boolean {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x
+    const yi = poly[i].y
+    const xj = poly[j].x
+    const yj = poly[j].y
+    const intersect =
+      yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-12) + xi
+    if (intersect) inside = !inside
+  }
+  return inside
+}
+
+/**
+ * Chains unordered 2D cut segments into closed polygon loops, pairs holes with their
+ * enclosing outer contours, and ear-clips each region with THREE.ShapeUtils.triangulateShape.
+ */
+function capCrossSection(
+  cutEdges: Array<[THREE.Vector3, THREE.Vector3]>,
+  cutY: number,
+  lowerPos: number[],
+  upperPos: number[]
+): void {
+  if (cutEdges.length < 3) return
+
+  const keyOf = (v: THREE.Vector3) => `${Math.round(v.x * 1000)},${Math.round(v.z * 1000)}`
+  const adj = new Map<string, Array<{ to: THREE.Vector3; toKey: string; used: boolean }>>()
+  const coordOf = new Map<string, THREE.Vector3>()
+
+  for (const [p1, p2] of cutEdges) {
+    const k1 = keyOf(p1)
+    const k2 = keyOf(p2)
+    if (k1 === k2) continue
+    coordOf.set(k1, p1)
+    coordOf.set(k2, p2)
+    let list = adj.get(k1)
+    if (!list) {
+      list = []
+      adj.set(k1, list)
+    }
+    list.push({ to: p2, toKey: k2, used: false })
+  }
+
+  // Extract closed loops
+  const loops: THREE.Vector2[][] = []
+  for (const [startKey, edges] of adj.entries()) {
+    for (const edge of edges) {
+      if (edge.used) continue
+      const startPt = coordOf.get(startKey)
+      if (!startPt) continue
+      const pts: THREE.Vector2[] = [new THREE.Vector2(startPt.x, startPt.z)]
+      edge.used = true
+      let curKey = edge.toKey
+      let curPt = edge.to
+      let guard = 0
+      while (curKey !== startKey && guard < 100000) {
+        guard++
+        pts.push(new THREE.Vector2(curPt.x, curPt.z))
+        const nextEdges = adj.get(curKey)
+        const next = nextEdges?.find((e) => !e.used)
+        if (!next) break
+        next.used = true
+        curKey = next.toKey
+        curPt = next.to
+      }
+      if (curKey === startKey && pts.length >= 3) {
+        loops.push(pts)
+      }
+    }
+  }
+
+  if (loops.length === 0) return
+
+  // Compute absolute area and nesting depth of each loop to separate outer rings from holes
+  const loopMeta = loops.map((pts) => ({
+    pts,
+    absArea: Math.abs(THREE.ShapeUtils.area(pts))
+  }))
+  loopMeta.sort((a, b) => b.absArea - a.absArea)
+
+  const parentIdx = new Int32Array(loopMeta.length).fill(-1)
+  const depth = new Int32Array(loopMeta.length).fill(0)
+
+  for (let i = 0; i < loopMeta.length; i++) {
+    const sample = loopMeta[i].pts[0]
+    for (let j = i - 1; j >= 0; j--) {
+      if (pointInPolygon2D(sample, loopMeta[j].pts)) {
+        parentIdx[i] = j
+        depth[i] = depth[j] + 1
+        break
+      }
+    }
+  }
+
+  // Every even-depth loop is an outer contour; its direct children (depth + 1) are its holes
+  for (let i = 0; i < loopMeta.length; i++) {
+    if (depth[i] % 2 !== 0) continue
+    const contour = loopMeta[i].pts
+    const holes: THREE.Vector2[][] = []
+    for (let j = i + 1; j < loopMeta.length; j++) {
+      if (parentIdx[j] === i) holes.push(loopMeta[j].pts)
+    }
+
+    const faces = THREE.ShapeUtils.triangulateShape(contour, holes)
+    const allPts: THREE.Vector2[] = [...contour]
+    for (const h of holes) allPts.push(...h)
+
+    for (const [ia, ib, ic] of faces) {
+      const a2 = allPts[ia]
+      const b2 = allPts[ib]
+      const c2 = allPts[ic]
+      if (!a2 || !b2 || !c2) continue
+
+      // Check 2D cross product in (x, z): in Three.js Y-up, cross = (b.x-a.x)*(c.z-a.z) - (b.z-a.z)*(c.x-a.x)
+      // For +Y normal (top cap of lower half), (b-a) x (c-a) has y = (b.z-a.z)*(c.x-a.x) - (b.x-a.x)*(c.z-a.z) > 0
+      const crossY = (b2.y - a2.y) * (c2.x - a2.x) - (b2.x - a2.x) * (c2.y - a2.y)
+      const va = new THREE.Vector3(a2.x, cutY, a2.y)
+      const vb = new THREE.Vector3(b2.x, cutY, b2.y)
+      const vc = new THREE.Vector3(c2.x, cutY, c2.y)
+
+      if (crossY >= 0) {
+        pushTri(lowerPos, va, vb, vc) // +Y normal
+        pushTri(upperPos, va, vc, vb) // -Y normal
+      } else {
+        pushTri(lowerPos, va, vc, vb) // +Y normal
+        pushTri(upperPos, va, vb, vc) // -Y normal
+      }
+    }
+  }
 }
 
 function finalizeHalf(positions: number[]): {
@@ -45,7 +173,8 @@ function finalizeHalf(positions: number[]): {
 
 /**
  * Splits a Three.js BufferGeometry (Y-up, resting on Y=0) along horizontal plane y = cutY.
- * Caps the cut cross-section on both halves so both resulting meshes are sliceable solids.
+ * Caps the cut cross-section using polygon loop extraction + ear-clipping triangulation
+ * so both convex, concave, and hollow/ring cross-sections stay manifold and preserve holes.
  */
 export function splitGeometryAtHeight(
   source: THREE.BufferGeometry,
@@ -75,7 +204,6 @@ export function splitGeometryAtHeight(
     } else if (aboveCount === 0) {
       pushTri(lowerPos, v[0], v[1], v[2])
     } else if (aboveCount === 1) {
-      // 1 vertex above, 2 below — rotate indices so idx0 is the lone upper vertex
       const idx0 = above[0] ? 0 : above[1] ? 1 : 2
       const a = v[idx0]
       const b = v[(idx0 + 1) % 3]
@@ -88,7 +216,6 @@ export function splitGeometryAtHeight(
       pushTri(lowerPos, ab, c, ac)
       cutEdges.push([ab, ac])
     } else {
-      // 2 vertices above, 1 below — rotate indices so idx0 is the lone lower vertex
       const idx0 = !above[0] ? 0 : !above[1] ? 1 : 2
       const a = v[idx0]
       const b = v[(idx0 + 1) % 3]
@@ -103,22 +230,7 @@ export function splitGeometryAtHeight(
     }
   }
 
-  // Cap both halves at y = cutY using centroid fan
-  if (cutEdges.length >= 3) {
-    const centroid = new THREE.Vector3()
-    for (const [p1, p2] of cutEdges) {
-      centroid.add(p1).add(p2)
-    }
-    centroid.divideScalar(cutEdges.length * 2)
-    centroid.y = cutY
-
-    for (const [p1, p2] of cutEdges) {
-      // Top cap for lower half (+Y normal)
-      pushTri(lowerPos, centroid, p2, p1)
-      // Bottom cap for upper half (-Y normal)
-      pushTri(upperPos, centroid, p1, p2)
-    }
-  }
+  capCrossSection(cutEdges, cutY, lowerPos, upperPos)
 
   nonIndexed.dispose()
 

@@ -202,7 +202,8 @@ export const GcodePreview: React.FC = () => {
       worker.postMessage({
         gcode: gcodeText,
         bedW: printer.bedWidth,
-        bedD: printer.bedDepth
+        bedD: printer.bedDepth,
+        originCenter: Boolean(printer.originCenter)
       })
     })()
 
@@ -210,7 +211,14 @@ export const GcodePreview: React.FC = () => {
       cancelled = true
       worker?.terminate()
     }
-  }, [sliceResult?.gcodePath, sliceResult?.gcodeContent, sliceResult?.success, printer?.bedWidth, printer?.bedDepth])
+  }, [
+    sliceResult?.gcodePath,
+    sliceResult?.gcodeContent,
+    sliceResult?.success,
+    printer?.bedWidth,
+    printer?.bedDepth,
+    printer?.originCenter
+  ])
 
   const visibleLayer =
     maxLayerInput === null ? (parsed?.maxLayer ?? 1) : Math.min(maxLayerInput, parsed?.maxLayer ?? 1)
@@ -263,7 +271,11 @@ export const GcodePreview: React.FC = () => {
         <ambientLight intensity={0.9} />
         <directionalLight position={[120, 200, 120]} intensity={0.8} />
         <mesh position={[0, -0.5, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[printer.bedWidth, printer.bedDepth]} />
+          {printer.bedShape === 'circular' ? (
+            <circleGeometry args={[printer.bedWidth / 2, 64]} />
+          ) : (
+            <planeGeometry args={[printer.bedWidth, printer.bedDepth]} />
+          )}
           <meshStandardMaterial color={theme === 'dark' ? '#3B2844' : '#FFE3ED'} />
         </mesh>
         <GcodePaths

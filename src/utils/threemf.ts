@@ -61,10 +61,13 @@ function runThreeMfWorker(req: ThreeMfWorkerRequest, transferList: Transferable[
  */
 export async function buildPlate3mfBase64(
   models: PlateModel[],
-  printer: PrinterPreset
+  printer: PrinterPreset,
+  suppressOverrides = false
 ): Promise<string | null> {
   const meshes: WorkerMeshInput[] = []
   const transfers: Transferable[] = []
+  const originOffsetX = printer.originCenter ? 0 : printer.bedWidth / 2
+  const originOffsetY = printer.originCenter ? 0 : printer.bedDepth / 2
 
   for (const model of models) {
     if (!model.visible) continue
@@ -76,10 +79,10 @@ export async function buildPlate3mfBase64(
       id: model.id,
       name: model.name,
       positions,
-      tx: printer.bedWidth / 2 + model.position[0],
-      ty: printer.bedDepth / 2 + model.position[1],
+      tx: originOffsetX + model.position[0],
+      ty: originOffsetY + model.position[1],
       tz: Math.max(0, model.position[2]),
-      overrides: model.overrides
+      overrides: suppressOverrides ? undefined : model.overrides
     })
   }
 
