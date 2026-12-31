@@ -1,6 +1,6 @@
 {
   "name": "pppinkslicer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "PPPINKSlicer — A modern, multi-plate 3D printing slicer powered by PrusaSlicer CLI.",
   "main": "./out/main/index.js",
   "author": "PPPINKSlicer Contributors",

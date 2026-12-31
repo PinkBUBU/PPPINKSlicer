@@ -100,6 +100,11 @@ function saveFilamentOverrides(map: Record<string, Partial<FilamentPreset>>): vo
   }
 }
 
+function applyFilamentOverrides(list: FilamentPreset[]): FilamentPreset[] {
+  const overrides = loadFilamentOverrides()
+  return list.map((f) => (overrides[f.id] ? { ...f, ...overrides[f.id] } : f))
+}
+
 function loadRecentFromStorage(): RecentProject[] {
   try {
     const raw = localStorage.getItem(RECENT_KEY)
@@ -315,10 +320,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
       presets.processes.find((p) => p.id === '0.20_standard') ??
       presets.processes[0] ??
       null
-    const overrides = loadFilamentOverrides()
-    const mergedFilaments = presets.filaments.map((f) =>
-      overrides[f.id] ? { ...f, ...overrides[f.id] } : f
-    )
+    const mergedFilaments = applyFilamentOverrides(presets.filaments)
     const validPrinterId = presets.printers.some((p) => p.id === get().selectedPrinterId)
       ? get().selectedPrinterId
       : (presets.printers[0]?.id ?? 'bambu_p1s')
@@ -438,22 +440,31 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   },
 
   importCustomPrinter: async () => {
-    const res = await window.pppink.importCustomPrinter()
-    if (!res) return
-    set((state) => {
-      const enabled = [...state.enabledPrinterIds, res.imported.id]
-      localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(enabled))
-      saveLastSelection({ printerId: res.imported.id, nozzle: res.imported.nozzleDiameter })
-      return {
-        printers: res.printers,
-        enabledPrinterIds: enabled,
-        selectedPrinterId: res.imported.id,
-        selectedNozzle: res.imported.nozzleDiameter,
-        plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
-        mascotMood: 'happy',
-        mascotMessage: `已成功导入自定义打印机「${res.imported.name}」🎉`
-      }
-    })
+    try {
+      const res = await window.pppink.importCustomPrinter()
+      if (!res) return
+      set((state) => {
+        const enabled = state.enabledPrinterIds.includes(res.imported.id)
+          ? state.enabledPrinterIds
+          : [...state.enabledPrinterIds, res.imported.id]
+        localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(enabled))
+        saveLastSelection({ printerId: res.imported.id, nozzle: res.imported.nozzleDiameter })
+        return {
+          printers: res.printers,
+          enabledPrinterIds: enabled,
+          selectedPrinterId: res.imported.id,
+          selectedNozzle: res.imported.nozzleDiameter,
+          plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
+          mascotMood: 'happy',
+          mascotMessage: `已成功导入自定义打印机「${res.imported.name}」🎉`
+        }
+      })
+    } catch (err) {
+      set({
+        mascotMood: 'sad',
+        mascotMessage: `导入打印机失败：${(err as Error).message}`
+      })
+    }
   },
 
   exportCustomPrinter: async (printer) => {
@@ -492,9 +503,13 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
 
   updateSelectedFilament: (patch) => {
     const id = get().selectedFilamentId
+    const current = get().filaments.find((f) => f.id === id)
     const overrides = loadFilamentOverrides()
     overrides[id] = { ...(overrides[id] ?? {}), ...patch }
     saveFilamentOverrides(overrides)
+    if (current?.isCustom) {
+      void window.pppink.saveCustomFilament({ ...current, ...patch })
+    }
     set((state) => ({
       filaments: state.filaments.map((f) => (f.id === id ? { ...f, ...patch } : f)),
       plates: state.plates.map((p) => ({ ...p, sliceResult: null }))
@@ -502,10 +517,15 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   },
 
   saveCustomFilament: async (filament) => {
+    const overrides = loadFilamentOverrides()
+    if (overrides[filament.id]) {
+      delete overrides[filament.id]
+      saveFilamentOverrides(overrides)
+    }
     const list = await window.pppink.saveCustomFilament(filament)
     saveLastSelection({ filamentId: filament.id })
     set((state) => ({
-      filaments: list,
+      filaments: applyFilamentOverrides(list),
       selectedFilamentId: filament.id,
       plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
       mascotMood: 'happy',
@@ -514,10 +534,17 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   },
 
   deleteCustomFilament: async (id) => {
+    const overrides = loadFilamentOverrides()
+    if (overrides[id]) {
+      delete overrides[id]
+      saveFilamentOverrides(overrides)
+    }
     const list = await window.pppink.deleteCustomFilament(id)
+    const merged = applyFilamentOverrides(list)
     set((state) => ({
-      filaments: list,
-      selectedFilamentId: state.selectedFilamentId === id ? (list[0]?.id ?? 'pla_sakura') : state.selectedFilamentId,
+      filaments: merged,
+      selectedFilamentId:
+        state.selectedFilamentId === id ? (merged[0]?.id ?? 'pla_sakura') : state.selectedFilamentId,
       plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
       mascotMessage: '已删除该自定义耗材预设'
     }))
@@ -675,6 +702,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
 
     removeCachedGeometry(modelId)
     set((s) => ({
+      undoStack: s.undoStack.filter((u) => u.modelId !== modelId),
       plates: s.plates.map((p) =>
         p.id === s.activePlateId
           ? {
@@ -767,6 +795,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
 
     removeCachedGeometry(modelId)
     set((s) => ({
+      undoStack: s.undoStack.filter((u) => u.modelId !== modelId),
       plates: s.plates.map((p) =>
         p.id === s.activePlateId
           ? {
@@ -793,7 +822,16 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     const geo = getCachedGeometry(modelId)
     if (!geo) return
 
-    const res = computeAutoOrient(geo)
+    const [sx, sy, sz] = target.scale
+    const nonUniformScale = Math.abs(sx - sy) > 0.001 || Math.abs(sy - sz) > 0.001
+    let evalGeo = geo
+    if (nonUniformScale) {
+      evalGeo = geo.clone()
+      evalGeo.scale(sx, sy, sz)
+    }
+    const res = computeAutoOrient(evalGeo)
+    if (evalGeo !== geo) evalGeo.dispose()
+
     state.updateModel(
       modelId,
       {
@@ -852,6 +890,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     target?.models.forEach((m) => removeCachedGeometry(m.id))
     const remaining = state.plates.filter((p) => p.id !== plateId)
     set({
+      undoStack: state.undoStack.filter((u) => u.plateId !== plateId),
       plates: remaining,
       activePlateId: state.activePlateId === plateId ? remaining[0].id : state.activePlateId,
       selectedModelId: null
@@ -1071,12 +1110,18 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   },
 
   undoTransform: () => {
-    const stack = get().undoStack
-    if (stack.length === 0) return
-    const last = stack[stack.length - 1]
-    set((state) => ({
-      undoStack: state.undoStack.slice(0, -1),
-      plates: state.plates.map((p) =>
+    const state = get()
+    const validStack = state.undoStack.filter((u) =>
+      state.plates.some((p) => p.id === u.plateId && p.models.some((m) => m.id === u.modelId))
+    )
+    if (validStack.length === 0) {
+      if (state.undoStack.length > 0) set({ undoStack: [] })
+      return
+    }
+    const last = validStack[validStack.length - 1]
+    set((s) => ({
+      undoStack: validStack.slice(0, -1),
+      plates: s.plates.map((p) =>
         p.id === last.plateId
           ? {
               ...p,
@@ -1108,6 +1153,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
       })
       const active = plates.find((p) => p.id === state.activePlateId)
       return {
+        undoStack: state.undoStack.filter((u) => u.modelId !== id),
         plates,
         selectedModelId:
           state.selectedModelId === id ? (active?.models[0]?.id ?? null) : state.selectedModelId
@@ -1139,9 +1185,11 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   setTransformMode: (transformMode) => set({ transformMode }),
 
   clearActivePlate: () => {
-    const active = get().plates.find((p) => p.id === get().activePlateId)
+    const activePlateId = get().activePlateId
+    const active = get().plates.find((p) => p.id === activePlateId)
     active?.models.forEach((m) => removeCachedGeometry(m.id))
     set((state) => ({
+      undoStack: state.undoStack.filter((u) => u.plateId !== activePlateId),
       plates: state.plates.map((p) =>
         p.id === state.activePlateId
           ? {

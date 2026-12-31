@@ -126,3 +126,107 @@ export function parsePrusaIniToPrinter(iniText: string, fallbackName: string): P
     isCustom: true
   }
 }
+
+/**
+ * Validates and sanitizes an imported JSON object into a safe PrinterPreset.
+ * Rejects unrelated or malformed JSON files so invalid fields never corrupt userData or 3D viewports.
+ */
+export function sanitizeImportedPrinterJson(rawObj: unknown, fallbackName: string): PrinterPreset {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
+    throw new Error('该 JSON 文件格式无效，不是打印机配置对象')
+  }
+  const obj = rawObj as Record<string, unknown>
+  const hasRecognizableField =
+    typeof obj.bedWidth === 'number' ||
+    typeof obj.gcodeFlavor === 'string' ||
+    typeof obj.nozzleDiameter === 'number' ||
+    typeof obj.startGcode === 'string'
+  if (!hasRecognizableField) {
+    throw new Error('该 JSON 文件缺少打印机核心参数（bedWidth / gcodeFlavor / nozzleDiameter）')
+  }
+
+  const clamp = (val: unknown, min: number, max: number, fallback: number): number => {
+    const n = Number(val)
+    if (!Number.isFinite(n)) return fallback
+    return Math.min(max, Math.max(min, n))
+  }
+
+  const bedShape: PrinterPreset['bedShape'] =
+    obj.bedShape === 'circular' ? 'circular' : 'rectangular'
+  const kinematics: PrinterPreset['kinematics'] =
+    obj.kinematics === 'delta' || bedShape === 'circular'
+      ? 'delta'
+      : obj.kinematics === 'bedslinger'
+        ? 'bedslinger'
+        : 'corexy'
+
+  const bedWidth = Math.round(clamp(obj.bedWidth, 50, 1200, 250))
+  const bedDepth =
+    bedShape === 'circular' ? bedWidth : Math.round(clamp(obj.bedDepth, 50, 1200, 250))
+  const bedHeight = Math.round(clamp(obj.bedHeight, 50, 1500, 250))
+  const nozzleDiameter = +clamp(obj.nozzleDiameter, 0.15, 1.5, 0.4).toFixed(2)
+
+  const flavorRaw = String(obj.gcodeFlavor ?? 'klipper').toLowerCase()
+  const gcodeFlavor: PrinterPreset['gcodeFlavor'] =
+    flavorRaw === 'klipper'
+      ? 'klipper'
+      : flavorRaw === 'reprapfirmware'
+        ? 'reprapfirmware'
+        : flavorRaw === 'marlin'
+          ? 'marlin'
+          : 'marlin2'
+
+  const rawOffsets =
+    obj.bedOffsetTemp && typeof obj.bedOffsetTemp === 'object'
+      ? (obj.bedOffsetTemp as Record<string, unknown>)
+      : {}
+
+  const rawNozzles = Array.isArray(obj.nozzleOptions)
+    ? obj.nozzleOptions.map(Number).filter((n) => Number.isFinite(n) && n >= 0.1 && n <= 2.0)
+    : []
+
+  const cleanName =
+    (typeof obj.name === 'string' ? obj.name.trim() : '') ||
+    fallbackName.replace(/\.json$/i, '').trim() ||
+    '导入自定义打印机'
+
+  return {
+    id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    brand: 'Custom',
+    series: 'Custom',
+    kinematics,
+    bedShape,
+    originCenter: bedShape === 'circular' ? true : Boolean(obj.originCenter),
+    extruderCount: obj.extruderCount === 2 ? 2 : 1,
+    nozzleDiameter,
+    nozzleOptions: rawNozzles.length > 0 ? rawNozzles : [0.2, 0.4, 0.6, 0.8],
+    bedWidth,
+    bedDepth,
+    bedHeight,
+    maxNozzleTemp: Math.round(clamp(obj.maxNozzleTemp, 180, 500, 300)),
+    maxBedTemp: Math.round(clamp(obj.maxBedTemp, 0, 180, 110)),
+    chamberTempMax: Math.round(clamp(obj.chamberTempMax, 0, 120, 0)),
+    gcodeFlavor,
+    maxSpeed: Math.round(clamp(obj.maxSpeed, 60, 1500, 500)),
+    maxAccel: Math.round(clamp(obj.maxAccel, 500, 100000, 15000)),
+    bedOffsetTemp: {
+      textured_pei: clamp(rawOffsets.textured_pei, -50, 50, 0),
+      smooth_pei: clamp(rawOffsets.smooth_pei, -50, 50, 0),
+      cool_plate: clamp(rawOffsets.cool_plate, -50, 50, -20),
+      engineering: clamp(rawOffsets.engineering, -50, 50, 5)
+    },
+    startGcode:
+      typeof obj.startGcode === 'string' && obj.startGcode.trim()
+        ? obj.startGcode
+        : gcodeFlavor === 'klipper'
+          ? KLIPPER_START_GCODE
+          : STANDARD_START_GCODE,
+    endGcode:
+      typeof obj.endGcode === 'string' && obj.endGcode.trim()
+        ? obj.endGcode
+        : makeEndGcode(Math.max(10, bedDepth - 10)),
+    tag: typeof obj.tag === 'string' && obj.tag.trim() ? obj.tag.trim() : '导入预设',
+    isCustom: true
+  }
+}

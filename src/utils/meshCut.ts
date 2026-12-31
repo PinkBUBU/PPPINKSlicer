@@ -184,6 +184,21 @@ export function splitGeometryAtHeight(
   const pos = nonIndexed.getAttribute('position')
   const triCount = Math.floor(pos.count / 3)
 
+  // Nudge cut plane by sub-micron epsilon if any vertex is exactly coplanar with cutY
+  // so stepped ledges / horizontal faces never emit degenerate zero-length or duplicate cut edges.
+  let effectiveCutY = cutY
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let coplanar = false
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.abs(pos.getY(i) - effectiveCutY) < 1e-5) {
+        coplanar = true
+        break
+      }
+    }
+    if (!coplanar) break
+    effectiveCutY += 1.37e-5
+  }
+
   const lowerPos: number[] = []
   const upperPos: number[] = []
   const cutEdges: Array<[THREE.Vector3, THREE.Vector3]> = []
@@ -196,7 +211,11 @@ export function splitGeometryAtHeight(
     v[1].fromBufferAttribute(pos, i3 + 1)
     v[2].fromBufferAttribute(pos, i3 + 2)
 
-    const above = [v[0].y >= cutY, v[1].y >= cutY, v[2].y >= cutY]
+    const above = [
+      v[0].y >= effectiveCutY,
+      v[1].y >= effectiveCutY,
+      v[2].y >= effectiveCutY
+    ]
     const aboveCount = (above[0] ? 1 : 0) + (above[1] ? 1 : 0) + (above[2] ? 1 : 0)
 
     if (aboveCount === 3) {
@@ -208,8 +227,8 @@ export function splitGeometryAtHeight(
       const a = v[idx0]
       const b = v[(idx0 + 1) % 3]
       const c = v[(idx0 + 2) % 3]
-      const ab = intersectAtY(a, b, cutY)
-      const ac = intersectAtY(a, c, cutY)
+      const ab = intersectAtY(a, b, effectiveCutY)
+      const ac = intersectAtY(a, c, effectiveCutY)
 
       pushTri(upperPos, a, ab, ac)
       pushTri(lowerPos, ab, b, c)
@@ -220,8 +239,8 @@ export function splitGeometryAtHeight(
       const a = v[idx0]
       const b = v[(idx0 + 1) % 3]
       const c = v[(idx0 + 2) % 3]
-      const ab = intersectAtY(a, b, cutY)
-      const ac = intersectAtY(a, c, cutY)
+      const ab = intersectAtY(a, b, effectiveCutY)
+      const ac = intersectAtY(a, c, effectiveCutY)
 
       pushTri(lowerPos, a, ab, ac)
       pushTri(upperPos, ab, b, c)
@@ -230,7 +249,7 @@ export function splitGeometryAtHeight(
     }
   }
 
-  capCrossSection(cutEdges, cutY, lowerPos, upperPos)
+  capCrossSection(cutEdges, effectiveCutY, lowerPos, upperPos)
 
   nonIndexed.dispose()
 

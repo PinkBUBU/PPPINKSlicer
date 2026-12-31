@@ -757,7 +757,9 @@ export const PrepareSidebar: React.FC = () => {
                     min={1}
                     max={10}
                     value={process.perimeters}
-                    onChange={(e) => updateProcessField('perimeters', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('perimeters', clampNum(e.target.value, 1, 10, 2))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -768,7 +770,9 @@ export const PrepareSidebar: React.FC = () => {
                     min={0}
                     max={12}
                     value={process.topSolidLayers}
-                    onChange={(e) => updateProcessField('topSolidLayers', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('topSolidLayers', clampNum(e.target.value, 0, 12, 4))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -779,7 +783,9 @@ export const PrepareSidebar: React.FC = () => {
                     min={0}
                     max={12}
                     value={process.bottomSolidLayers}
-                    onChange={(e) => updateProcessField('bottomSolidLayers', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('bottomSolidLayers', clampNum(e.target.value, 0, 12, 3))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -791,7 +797,9 @@ export const PrepareSidebar: React.FC = () => {
                     max={100}
                     step={5}
                     value={process.fillDensity}
-                    onChange={(e) => updateProcessField('fillDensity', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('fillDensity', clampNum(e.target.value, 0, 100, 15))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -829,7 +837,10 @@ export const PrepareSidebar: React.FC = () => {
                     step={10}
                     value={process.externalPerimeterSpeed}
                     onChange={(e) =>
-                      updateProcessField('externalPerimeterSpeed', Number(e.target.value))
+                      updateProcessField(
+                        'externalPerimeterSpeed',
+                        clampNum(e.target.value, 20, 500, 150)
+                      )
                     }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
@@ -842,7 +853,9 @@ export const PrepareSidebar: React.FC = () => {
                     max={500}
                     step={10}
                     value={process.perimeterSpeed}
-                    onChange={(e) => updateProcessField('perimeterSpeed', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('perimeterSpeed', clampNum(e.target.value, 20, 500, 200))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -854,7 +867,9 @@ export const PrepareSidebar: React.FC = () => {
                     max={500}
                     step={10}
                     value={process.infillSpeed}
-                    onChange={(e) => updateProcessField('infillSpeed', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('infillSpeed', clampNum(e.target.value, 20, 500, 250))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -866,7 +881,9 @@ export const PrepareSidebar: React.FC = () => {
                     max={600}
                     step={20}
                     value={process.travelSpeed}
-                    onChange={(e) => updateProcessField('travelSpeed', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('travelSpeed', clampNum(e.target.value, 50, 600, 400))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -878,7 +895,9 @@ export const PrepareSidebar: React.FC = () => {
                     max={150}
                     step={5}
                     value={process.firstLayerSpeed}
-                    onChange={(e) => updateProcessField('firstLayerSpeed', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('firstLayerSpeed', clampNum(e.target.value, 15, 150, 50))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -923,7 +942,10 @@ export const PrepareSidebar: React.FC = () => {
                     disabled={!process.supportMaterial}
                     value={process.supportThresholdAngle}
                     onChange={(e) =>
-                      updateProcessField('supportThresholdAngle', Number(e.target.value))
+                      updateProcessField(
+                        'supportThresholdAngle',
+                        clampNum(e.target.value, 10, 80, 30)
+                      )
                     }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold disabled:opacity-50"
                   />
@@ -951,7 +973,9 @@ export const PrepareSidebar: React.FC = () => {
                     max={20}
                     step={1}
                     value={process.brimWidth}
-                    onChange={(e) => updateProcessField('brimWidth', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('brimWidth', clampNum(e.target.value, 0, 20, 0))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -962,7 +986,9 @@ export const PrepareSidebar: React.FC = () => {
                     min={0}
                     max={5}
                     value={process.skirtLoops}
-                    onChange={(e) => updateProcessField('skirtLoops', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('skirtLoops', clampNum(e.target.value, 0, 5, 0))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>

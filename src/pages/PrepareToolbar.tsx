@@ -92,15 +92,24 @@ export const PrepareToolbar: React.FC = () => {
 
   const handleLayFlat = () => {
     if (!selectedModel) return
+    // Snap X/Y tilt to nearest 90° cardinal face (preserving 180° Auto-Orient flips!) and drop Z to 0
+    const snap90 = (deg: number) => {
+      const snapped = Math.round(deg / 90) * 90
+      return ((snapped % 360) + 360) % 360
+    }
     updateModel(
       selectedModel.id,
       {
         position: [selectedModel.position[0], selectedModel.position[1], 0],
-        rotation: [0, 0, selectedModel.rotation[2]]
+        rotation: [
+          snap90(selectedModel.rotation[0]),
+          snap90(selectedModel.rotation[1]),
+          selectedModel.rotation[2]
+        ]
       },
       true
     )
-    setMascot('idle', '模型已放平贴紧热床啦 ✨')
+    setMascot('idle', '模型已按最近底面放平贴紧热床啦 ✨')
   }
 
   const handleCenterSelected = () => {

@@ -5,6 +5,7 @@ import { BAMBU_FILAMENTS, BAMBU_PROCESSES, MAINSTREAM_PRINTERS } from './presets
 import {
   loadCustomPrinters,
   parsePrusaIniToPrinter,
+  sanitizeImportedPrinterJson,
   saveCustomPrinters
 } from './customPrinters'
 import {
@@ -169,12 +170,8 @@ app.whenReady().then(() => {
     const raw = fs.readFileSync(filePath, 'utf-8')
     let imported: PrinterPreset
     if (filePath.toLowerCase().endsWith('.json')) {
-      const parsed = JSON.parse(raw) as PrinterPreset
-      imported = {
-        ...parsed,
-        id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        isCustom: true
-      }
+      const parsed = JSON.parse(raw) as unknown
+      imported = sanitizeImportedPrinterJson(parsed, path.basename(filePath))
     } else {
       imported = parsePrusaIniToPrinter(raw, path.basename(filePath))
     }

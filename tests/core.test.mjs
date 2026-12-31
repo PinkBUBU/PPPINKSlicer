@@ -102,7 +102,7 @@ test('generateCalibrationModel outputs valid STL and real layer G-code for all 3
 test('Mainstream printer library (8 brands, 25+ models), spiral vase safety, and custom .ini import', async () => {
   const { MAINSTREAM_PRINTERS, BAMBU_FILAMENTS, BAMBU_PROCESSES } = await import('../electron/presets.ts')
   const { generateConfigIni } = await import('../electron/slicer.ts')
-  const { parsePrusaIniToPrinter } = await import('../electron/customPrinters.ts')
+  const { parsePrusaIniToPrinter, sanitizeImportedPrinterJson } = await import('../electron/customPrinters.ts')
 
   assert.ok(MAINSTREAM_PRINTERS.length >= 25, `Expected >=25 mainstream printers, got ${MAINSTREAM_PRINTERS.length}`)
   const brands = new Set(MAINSTREAM_PRINTERS.map((p) => p.brand))
@@ -142,6 +142,20 @@ test('Mainstream printer library (8 brands, 25+ models), spiral vase safety, and
   assert.equal(imported.gcodeFlavor, 'klipper')
   assert.equal(imported.maxAccel, 18000)
   assert.equal(imported.isCustom, true)
+
+  // JSON printer sanitizer must reject unrelated JSON files (e.g. package.json) and clamp partial profiles safely
+  assert.throws(
+    () => sanitizeImportedPrinterJson({ name: 'not-a-printer', version: '1.0.0' }, 'package.json'),
+    /缺少打印机核心参数/
+  )
+  const sanitized = sanitizeImportedPrinterJson(
+    { name: 'My Delta', bedShape: 'circular', bedWidth: 260, gcodeFlavor: 'klipper' },
+    'delta.json'
+  )
+  assert.equal(sanitized.bedDepth, 260)
+  assert.equal(sanitized.originCenter, true)
+  assert.equal(sanitized.kinematics, 'delta')
+  assert.equal(sanitized.bedOffsetTemp.cool_plate, -20)
 })
 
 test('splitGeometryAtHeight splits a 30x30x24mm cube cleanly into two 12mm halves', async () => {
@@ -193,6 +207,17 @@ test('splitGeometryAtHeight splits a 30x30x24mm cube cleanly into two 12mm halve
   assert.equal(centerHit, false, 'Ear-clipping cap must NOT seal the hollow center with a centroid vertex')
   cutRing.lower.dispose()
   cutRing.upper.dispose()
+
+  // Coplanar vertex cut: heightSegments=2 puts mesh vertices strictly on Y=12
+  const coplanarBox = new THREE.BoxGeometry(30, 24, 30, 1, 2, 1)
+  coplanarBox.translate(0, 12, 0)
+  const coplanarRes = splitGeometryAtHeight(coplanarBox, 12)
+  coplanarBox.dispose()
+  assert.ok(coplanarRes.lower && coplanarRes.upper, 'Coplanar cut at exact vertex plane must produce both capped halves')
+  assert.equal(coplanarRes.lowerSize[2], 12)
+  assert.equal(coplanarRes.upperSize[2], 12)
+  coplanarRes.lower.dispose()
+  coplanarRes.upper.dispose()
 })
 
 test('splitConnectedComponents separates two disjoint shells and computeAutoOrient flips overhang T-shape', async () => {
