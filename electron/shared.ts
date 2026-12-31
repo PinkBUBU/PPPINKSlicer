@@ -58,11 +58,13 @@ export interface FilamentPreset {
   fanMinSpeed: number
   fanMaxSpeed: number
   retractLength: number
+  isCustom?: boolean
 }
 
 export interface ProcessSettings {
   id: string
   name: string
+  isCustom?: boolean
   // 质量
   layerHeight: number
   firstLayerHeight: number
@@ -91,6 +93,13 @@ export interface ProcessSettings {
   spiralVase: boolean
 }
 
+export interface ObjectProcessOverrides {
+  perimeters?: number
+  fillDensity?: number
+  fillPattern?: ProcessSettings['fillPattern']
+  supportMaterial?: boolean
+}
+
 export interface PlateModel {
   id: string
   name: string
@@ -103,6 +112,7 @@ export interface PlateModel {
   size: [number, number, number] // bounding box mm [w, d, h]
   visible: boolean
   isCalibration?: boolean
+  overrides?: ObjectProcessOverrides
 }
 
 export interface PrintPlate {

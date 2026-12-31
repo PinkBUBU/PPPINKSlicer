@@ -2,9 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   CalibrationGenerated,
   CalibrationRequest,
+  FilamentPreset,
   PrinterDevice,
   PrinterPreset,
   PrinterStatus,
+  ProcessSettings,
   SliceProgress,
   SliceRequest,
   SliceResult,
@@ -27,6 +29,14 @@ const api = {
   } | null> => ipcRenderer.invoke('custom-printer:import'),
   exportCustomPrinter: (printer: PrinterPreset): Promise<string | null> =>
     ipcRenderer.invoke('custom-printer:export', printer),
+  saveCustomFilament: (filament: FilamentPreset): Promise<FilamentPreset[]> =>
+    ipcRenderer.invoke('custom-filament:save', filament),
+  deleteCustomFilament: (id: string): Promise<FilamentPreset[]> =>
+    ipcRenderer.invoke('custom-filament:delete', id),
+  saveCustomProcess: (proc: ProcessSettings): Promise<ProcessSettings[]> =>
+    ipcRenderer.invoke('custom-process:save', proc),
+  deleteCustomProcess: (id: string): Promise<ProcessSettings[]> =>
+    ipcRenderer.invoke('custom-process:delete', id),
   slice: (request: SliceRequest): Promise<SliceResult> =>
     ipcRenderer.invoke('slicer:slice', request),
   cancelSlice: (): Promise<boolean> => ipcRenderer.invoke('slicer:cancel'),

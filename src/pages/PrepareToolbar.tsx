@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   FilePlus2,
   Sparkles,
@@ -10,6 +10,7 @@ import {
   PlusSquare,
   ArrowDownToLine,
   Ruler,
+  Scissors,
   Trash2
 } from 'lucide-react'
 import { MESSAGES } from '../i18n/translations'
@@ -36,8 +37,13 @@ export const PrepareToolbar: React.FC = () => {
   const addPlate = useSlicerStore((s) => s.addPlate)
   const autoArrangePlates = useSlicerStore((s) => s.autoArrangePlates)
   const updateModel = useSlicerStore((s) => s.updateModel)
+  const cutModelAtHeight = useSlicerStore((s) => s.cutModelAtHeight)
   const clearActivePlate = useSlicerStore((s) => s.clearActivePlate)
   const setMascot = useSlicerStore((s) => s.setMascot)
+
+  const [cutOpen, setCutOpen] = useState(false)
+  const [cutZ, setCutZ] = useState(10)
+  const [cutKeep, setCutKeep] = useState<'both' | 'lower' | 'upper'>('both')
 
   const activePrinter = printers.find((p) => p.id === selectedPrinterId)
   const activeFilament = filaments.find((f) => f.id === selectedFilamentId)
@@ -194,6 +200,24 @@ export const PrepareToolbar: React.FC = () => {
         </button>
 
         <button
+          onClick={() => {
+            if (!selectedModel || !selectedBounds) return
+            setCutZ(+(selectedBounds.height / 2).toFixed(1))
+            setCutOpen((v) => !v)
+          }}
+          disabled={!selectedModel}
+          title={lang === 'en' ? 'Planar Cut' : '水平平面切割模型'}
+          className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-40 cursor-pointer ${
+            cutOpen
+              ? 'bg-[#FF6B9D] text-white shadow-xs'
+              : 'text-[#6D5260] hover:bg-[#FFE3ED] hover:text-[#FF4D8D]'
+          }`}
+        >
+          <Scissors size={13} />
+          <span>{lang === 'en' ? 'Cut' : '切割'}</span>
+        </button>
+
+        <button
           onClick={handleRotateZ90}
           disabled={!selectedModel}
           title="绕 Z 轴顺时针转 90°"
@@ -257,6 +281,41 @@ export const PrepareToolbar: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Floating Planar Cut Bar */}
+      {cutOpen && selectedModel && selectedBounds && (
+        <div className="pointer-events-auto mt-1 flex w-full max-w-xl items-center gap-3 rounded-2xl border-2 border-[#FF8FB1] bg-white/95 px-4 py-2.5 text-xs shadow-lg backdrop-blur">
+          <span className="font-extrabold text-[#FF5C93]">✂️ {lang === 'en' ? 'Cut Z' : '切割高度'}</span>
+          <input
+            type="range"
+            min={1}
+            max={Math.max(2, +(selectedBounds.height - 1).toFixed(1))}
+            step={0.5}
+            value={Math.min(selectedBounds.height - 0.5, Math.max(0.5, cutZ))}
+            onChange={(e) => setCutZ(Number(e.target.value))}
+            className="flex-1 cursor-pointer"
+          />
+          <span className="w-14 text-right font-extrabold text-[#4A3540]">{cutZ.toFixed(1)}mm</span>
+          <select
+            value={cutKeep}
+            onChange={(e) => setCutKeep(e.target.value as 'both' | 'lower' | 'upper')}
+            className="kawaii-input px-2 py-1 text-[11px] font-bold"
+          >
+            <option value="both">{lang === 'en' ? 'Keep Both' : '一分为二'}</option>
+            <option value="lower">{lang === 'en' ? 'Lower Only' : '仅保留下半'}</option>
+            <option value="upper">{lang === 'en' ? 'Upper Only' : '仅保留上半'}</option>
+          </select>
+          <button
+            onClick={() => {
+              cutModelAtHeight(selectedModel.id, cutZ, cutKeep)
+              setCutOpen(false)
+            }}
+            className="kawaii-btn-primary px-3.5 py-1 text-[11px] font-bold cursor-pointer"
+          >
+            {lang === 'en' ? 'Cut Now' : '执行切割'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

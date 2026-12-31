@@ -8,6 +8,12 @@ export interface WorkerMeshInput {
   ty: number
   tz: number
   rawStlBytes?: Uint8Array // optional embedded STL for lossless PPPINKSlicer project restore
+  overrides?: {
+    perimeters?: number
+    fillDensity?: number
+    fillPattern?: string
+    supportMaterial?: boolean
+  }
 }
 
 export interface ThreeMfWorkerRequest {
@@ -101,6 +107,40 @@ self.onmessage = async (ev: MessageEvent<ThreeMfWorkerRequest>) => {
     if (m.rawStlBytes) {
       zip.file(`Models/${m.id}.stl`, m.rawStlBytes)
     }
+  }
+
+  // Embed PrusaSlicer native per-object override config (Metadata/Slic3r_PE_model.config) when any object has overrides
+  const hasAnyOverrides = meshes.some((m) => m.overrides && Object.keys(m.overrides).length > 0)
+  if (hasAnyOverrides) {
+    const objConfigs = meshes.map((m, idx) => {
+      const metaLines: string[] = [
+        `    <metadata type="object" key="name" value="${escapeXml(m.name)}" />`
+      ]
+      if (m.overrides?.perimeters !== undefined) {
+        metaLines.push(
+          `    <metadata type="object" key="perimeters" value="${Math.max(1, Math.round(m.overrides.perimeters))}" />`
+        )
+      }
+      if (m.overrides?.fillDensity !== undefined) {
+        metaLines.push(
+          `    <metadata type="object" key="fill_density" value="${Math.min(100, Math.max(0, m.overrides.fillDensity))}%" />`
+        )
+      }
+      if (m.overrides?.fillPattern !== undefined) {
+        metaLines.push(
+          `    <metadata type="object" key="fill_pattern" value="${escapeXml(m.overrides.fillPattern)}" />`
+        )
+      }
+      if (m.overrides?.supportMaterial !== undefined) {
+        metaLines.push(
+          `    <metadata type="object" key="support_material" value="${m.overrides.supportMaterial ? 1 : 0}" />`
+        )
+      }
+      return `  <object id="${idx + 1}" instances_count="1">\n${metaLines.join('\n')}\n  </object>`
+    })
+    const modelConfigXml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${objConfigs.join('\n')}\n</config>`
+    zip.file('Metadata/Slic3r_PE_model.config', modelConfigXml)
   }
 
   const modelDoc =

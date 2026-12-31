@@ -144,6 +144,23 @@ test('Mainstream printer library (8 brands, 25+ models), spiral vase safety, and
   assert.equal(imported.isCustom, true)
 })
 
+test('splitGeometryAtHeight splits a 30x30x24mm cube cleanly into two 12mm halves', async () => {
+  const THREE = await import('three')
+  const { splitGeometryAtHeight } = await import('../src/utils/meshCut.ts')
+
+  const box = new THREE.BoxGeometry(30, 24, 30)
+  box.translate(0, 12, 0) // bottom at Y=0, top at Y=24
+  const res = splitGeometryAtHeight(box, 12)
+  box.dispose()
+
+  assert.ok(res.lower, 'Lower half geometry should be produced')
+  assert.ok(res.upper, 'Upper half geometry should be produced')
+  assert.equal(res.lowerSize[2], 12)
+  assert.equal(res.upperSize[2], 12)
+  res.lower.dispose()
+  res.upper.dispose()
+})
+
 test('Real PrusaSlicer CLI integration: slices temp tower & multi-object standard 3MF cleanly', async (t) => {
   const slicerExe = 'E:\\PrusaSlicer\\prusa-slicer-console.exe'
   if (!fs.existsSync(slicerExe)) {

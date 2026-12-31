@@ -3,6 +3,7 @@ import JSZip from 'jszip'
 import type {
   BedPlateType,
   FilamentPreset,
+  ObjectProcessOverrides,
   PlateModel,
   PrinterPreset,
   PrintPlate,
@@ -15,10 +16,12 @@ import type {
 } from '../../electron/shared'
 import { arrangeModelsAcrossPlates } from '../utils/autoArrange'
 import { getRotatedModelBounds } from '../utils/geometryBounds'
+import { splitGeometryAtHeight } from '../utils/meshCut'
 import { buildPlate3mfBase64, buildProject3mfBase64 } from '../utils/threemf'
 import {
   base64ToArrayBuffer,
   cloneCachedGeometry,
+  getCachedGeometry,
   loadModelFromPath,
   parseStlBufferToGeometry,
   removeCachedGeometry,
@@ -185,9 +188,15 @@ interface SlicerState {
   setBedPlate: (plateType: BedPlateType) => void
   setSelectedFilament: (id: string) => void
   updateSelectedFilament: (patch: Partial<FilamentPreset>) => void
+  saveCustomFilament: (filament: FilamentPreset) => Promise<void>
+  deleteCustomFilament: (id: string) => Promise<void>
   setSelectedProcess: (id: string) => void
+  saveCustomProcess: (name: string) => Promise<void>
+  deleteCustomProcess: (id: string) => Promise<void>
   updateProcessField: <K extends keyof ProcessSettings>(key: K, value: ProcessSettings[K]) => void
   resetProcessField: <K extends keyof ProcessSettings>(key: K) => void
+  updateModelOverrides: (modelId: string, patch: ObjectProcessOverrides | undefined) => void
+  cutModelAtHeight: (modelId: string, cutHeightMm: number, keep: 'both' | 'lower' | 'upper') => void
 
   // Multi-plate actions
   addPlate: () => void
@@ -488,6 +497,28 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     }))
   },
 
+  saveCustomFilament: async (filament) => {
+    const list = await window.pppink.saveCustomFilament(filament)
+    saveLastSelection({ filamentId: filament.id })
+    set((state) => ({
+      filaments: list,
+      selectedFilamentId: filament.id,
+      plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
+      mascotMood: 'happy',
+      mascotMessage: `自定义耗材「${filament.name}」已保存啦 🧵`
+    }))
+  },
+
+  deleteCustomFilament: async (id) => {
+    const list = await window.pppink.deleteCustomFilament(id)
+    set((state) => ({
+      filaments: list,
+      selectedFilamentId: state.selectedFilamentId === id ? (list[0]?.id ?? 'pla_sakura') : state.selectedFilamentId,
+      plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
+      mascotMessage: '已删除该自定义耗材预设'
+    }))
+  },
+
   setSelectedProcess: (id) => {
     const base = get().processes.find((p) => p.id === id)
     if (base) {
@@ -498,6 +529,123 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
         plates: state.plates.map((p) => ({ ...p, sliceResult: null }))
       }))
     }
+  },
+
+  saveCustomProcess: async (name) => {
+    const current = get().process
+    if (!current) return
+    const custom: ProcessSettings = {
+      ...current,
+      id: `custom_proc_${Date.now()}`,
+      name: name.trim() || '我的自定义工艺',
+      isCustom: true
+    }
+    const list = await window.pppink.saveCustomProcess(custom)
+    saveLastSelection({ processId: custom.id })
+    set({
+      processes: list,
+      selectedProcessId: custom.id,
+      process: { ...custom },
+      mascotMood: 'happy',
+      mascotMessage: `工艺预设「${custom.name}」已保存 💾`
+    })
+  },
+
+  deleteCustomProcess: async (id) => {
+    const list = await window.pppink.deleteCustomProcess(id)
+    const fallback = list.find((p) => p.id === '0.20_standard') ?? list[0] ?? null
+    set((state) => ({
+      processes: list,
+      selectedProcessId: state.selectedProcessId === id ? (fallback?.id ?? '') : state.selectedProcessId,
+      process: state.selectedProcessId === id && fallback ? { ...fallback } : state.process,
+      mascotMessage: '已删除该自定义工艺预设'
+    }))
+  },
+
+  updateModelOverrides: (modelId, patch) => {
+    set((state) => ({
+      plates: state.plates.map((p) =>
+        p.id === state.activePlateId
+          ? {
+              ...p,
+              sliceResult: null,
+              models: p.models.map((m) =>
+                m.id === modelId
+                  ? { ...m, overrides: patch ? { ...(m.overrides ?? {}), ...patch } : undefined }
+                  : m
+              )
+            }
+          : p
+      )
+    }))
+  },
+
+  cutModelAtHeight: (modelId, cutHeightMm, keep) => {
+    const state = get()
+    const active = state.plates.find((p) => p.id === state.activePlateId)
+    const target = active?.models.find((m) => m.id === modelId)
+    if (!target) return
+    const geo = getCachedGeometry(modelId)
+    if (!geo) return
+
+    const localCutY = cutHeightMm / Math.max(0.05, target.scale[1])
+    const res = splitGeometryAtHeight(geo, localCutY)
+    const nextModels: PlateModel[] = []
+    const baseName = target.name.replace(/\.[^.]+$/, '')
+
+    if ((keep === 'both' || keep === 'lower') && res.lower) {
+      const lowerId = `${target.id}_low_${Date.now()}`
+      setCachedGeometry(lowerId, res.lower)
+      nextModels.push({
+        ...target,
+        id: lowerId,
+        name: `${baseName}_下.stl`,
+        size: res.lowerSize,
+        position: [target.position[0], target.position[1], 0]
+      })
+    } else if (res.lower) {
+      res.lower.dispose()
+    }
+
+    if ((keep === 'both' || keep === 'upper') && res.upper) {
+      const upperId = `${target.id}_up_${Date.now()}`
+      setCachedGeometry(upperId, res.upper)
+      const shiftX = keep === 'both' ? Math.max(30, target.size[0] * target.scale[0] + 12) : 0
+      nextModels.push({
+        ...target,
+        id: upperId,
+        name: `${baseName}_上.stl`,
+        size: res.upperSize,
+        color: keep === 'both' ? '#7DD3C0' : target.color,
+        position: [target.position[0] + shiftX, target.position[1], 0]
+      })
+    } else if (res.upper) {
+      res.upper.dispose()
+    }
+
+    if (nextModels.length === 0) {
+      set({ mascotMood: 'sad', mascotMessage: '切割高度超出模型范围，未切出有效部分哦～' })
+      return
+    }
+
+    removeCachedGeometry(modelId)
+    set((s) => ({
+      plates: s.plates.map((p) =>
+        p.id === s.activePlateId
+          ? {
+              ...p,
+              sliceResult: null,
+              models: [...p.models.filter((m) => m.id !== modelId), ...nextModels]
+            }
+          : p
+      ),
+      selectedModelId: nextModels[0].id,
+      mascotMood: 'happy',
+      mascotMessage:
+        nextModels.length === 2
+          ? `已在 Z=${cutHeightMm.toFixed(1)}mm 处一分为二啦 ✂️`
+          : `切割完成！已保留选中部分 ✂️`
+    }))
   },
 
   updateProcessField: (key, value) => {

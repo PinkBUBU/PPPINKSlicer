@@ -27,6 +27,10 @@ export interface PPPinkApi {
     printers: PrinterPreset[]
   } | null>
   exportCustomPrinter: (printer: PrinterPreset) => Promise<string | null>
+  saveCustomFilament: (filament: FilamentPreset) => Promise<FilamentPreset[]>
+  deleteCustomFilament: (id: string) => Promise<FilamentPreset[]>
+  saveCustomProcess: (proc: ProcessSettings) => Promise<ProcessSettings[]>
+  deleteCustomProcess: (id: string) => Promise<ProcessSettings[]>
   slice: (request: SliceRequest) => Promise<SliceResult>
   cancelSlice: () => Promise<boolean>
   onSliceProgress: (callback: (progress: SliceProgress) => void) => () => void

@@ -8,6 +8,12 @@ import {
   saveCustomPrinters
 } from './customPrinters'
 import {
+  loadCustomFilaments,
+  loadCustomProcesses,
+  saveCustomFilaments,
+  saveCustomProcesses
+} from './customPresets'
+import {
   cancelActiveSlice,
   cleanupTempSliceDirs,
   createSampleHeartCubeStl,
@@ -21,7 +27,14 @@ import {
   uploadAndPrintGcode
 } from './printers'
 import { generateCalibrationModel } from './calibration'
-import type { CalibrationRequest, PrinterDevice, PrinterPreset, SliceRequest } from './shared'
+import type {
+  CalibrationRequest,
+  FilamentPreset,
+  PrinterDevice,
+  PrinterPreset,
+  ProcessSettings,
+  SliceRequest
+} from './shared'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -78,12 +91,49 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('slicer:get-presets', () => {
-    const customPrinters = loadCustomPrinters(app.getPath('userData'))
+    const userData = app.getPath('userData')
+    const customPrinters = loadCustomPrinters(userData)
+    const customFilaments = loadCustomFilaments(userData)
+    const customProcesses = loadCustomProcesses(userData)
     return {
       printers: [...MAINSTREAM_PRINTERS, ...customPrinters],
-      filaments: BAMBU_FILAMENTS,
-      processes: BAMBU_PROCESSES
+      filaments: [...BAMBU_FILAMENTS, ...customFilaments],
+      processes: [...BAMBU_PROCESSES, ...customProcesses]
     }
+  })
+
+  ipcMain.handle('custom-filament:save', (_event, filament: FilamentPreset) => {
+    const userData = app.getPath('userData')
+    const current = loadCustomFilaments(userData)
+    const clean: FilamentPreset = { ...filament, isCustom: true }
+    const idx = current.findIndex((f) => f.id === clean.id)
+    const next = idx >= 0 ? current.map((f, i) => (i === idx ? clean : f)) : [...current, clean]
+    saveCustomFilaments(userData, next)
+    return [...BAMBU_FILAMENTS, ...next]
+  })
+
+  ipcMain.handle('custom-filament:delete', (_event, id: string) => {
+    const userData = app.getPath('userData')
+    const next = loadCustomFilaments(userData).filter((f) => f.id !== id)
+    saveCustomFilaments(userData, next)
+    return [...BAMBU_FILAMENTS, ...next]
+  })
+
+  ipcMain.handle('custom-process:save', (_event, proc: ProcessSettings) => {
+    const userData = app.getPath('userData')
+    const current = loadCustomProcesses(userData)
+    const clean: ProcessSettings = { ...proc, isCustom: true }
+    const idx = current.findIndex((p) => p.id === clean.id)
+    const next = idx >= 0 ? current.map((p, i) => (i === idx ? clean : p)) : [...current, clean]
+    saveCustomProcesses(userData, next)
+    return [...BAMBU_PROCESSES, ...next]
+  })
+
+  ipcMain.handle('custom-process:delete', (_event, id: string) => {
+    const userData = app.getPath('userData')
+    const next = loadCustomProcesses(userData).filter((p) => p.id !== id)
+    saveCustomProcesses(userData, next)
+    return [...BAMBU_PROCESSES, ...next]
   })
 
   ipcMain.handle('custom-printer:save', (_event, printer: PrinterPreset) => {

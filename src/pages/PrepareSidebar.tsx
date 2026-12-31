@@ -12,9 +12,11 @@ import {
   Unlock,
   ArrowRightLeft,
   Settings2,
+  Plus,
+  Save,
   X
 } from 'lucide-react'
-import type { BedPlateType, ProcessSettings } from '../../electron/shared'
+import type { BedPlateType, FilamentPreset, ProcessSettings } from '../../electron/shared'
 import { MESSAGES, type MessageKey } from '../i18n/translations'
 import { useSlicerStore } from '../store/useSlicerStore'
 import { removeCachedGeometry } from '../viewer/modelLoader'
@@ -38,9 +40,24 @@ const PROCESS_TABS: Array<{ id: ProcessTab; labelKey: MessageKey }> = [
 
 export const PrepareSidebar: React.FC = () => {
   const [processTab, setProcessTab] = useState<ProcessTab>('quality')
+  const [processScope, setProcessScope] = useState<'global' | 'object'>('global')
+  const [addingFilament, setAddingFilament] = useState(false)
+  const [newFilName, setNewFilName] = useState('我的自定义 PLA')
+  const [newFilMat, setNewFilMat] = useState<FilamentPreset['material']>('PLA')
+  const [newFilColor, setNewFilColor] = useState('#FF8FB1')
+  const [newFilNozzle, setNewFilNozzle] = useState(215)
+  const [newFilBed, setNewFilBed] = useState(60)
+  const [savingProcess, setSavingProcess] = useState(false)
+  const [newProcName, setNewProcName] = useState('')
+
   const lang = useSlicerStore((s) => s.lang)
   const t = MESSAGES[lang]
   const clearPlateCalibrationGcode = useSlicerStore((s) => s.clearPlateCalibrationGcode)
+  const saveCustomFilament = useSlicerStore((s) => s.saveCustomFilament)
+  const deleteCustomFilament = useSlicerStore((s) => s.deleteCustomFilament)
+  const saveCustomProcess = useSlicerStore((s) => s.saveCustomProcess)
+  const deleteCustomProcess = useSlicerStore((s) => s.deleteCustomProcess)
+  const updateModelOverrides = useSlicerStore((s) => s.updateModelOverrides)
 
   const printers = useSlicerStore((s) => s.printers)
   const enabledPrinterIds = useSlicerStore((s) => s.enabledPrinterIds)
@@ -77,6 +94,7 @@ export const PrepareSidebar: React.FC = () => {
     (p) => p.isCustom || enabledPrinterIds.includes(p.id) || p.id === selectedPrinterId
   )
   const activePlate = plates.find((p) => p.id === activePlateId)
+  const selectedModel = activePlate?.models.find((m) => m.id === selectedModelId) ?? null
   const baseProcess = processes.find((p) => p.id === selectedProcessId)
   const activePrinter = printers.find((p) => p.id === selectedPrinterId)
   const activeFilament = filaments.find((f) => f.id === selectedFilamentId)
@@ -196,12 +214,97 @@ export const PrepareSidebar: React.FC = () => {
             <Palette size={14} />
             <span>{t.filament}</span>
           </div>
-          {activeFilament && (
-            <span className="text-[11px] font-semibold text-[#8C6D7D]">
-              {activeFilament.nozzleTemp}°C / {activeFilament.bedTemp}°C
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {activeFilament && (
+              <span className="text-[10px] font-semibold text-[#8C6D7D]">
+                {activeFilament.nozzleTemp}°C / {activeFilament.bedTemp}°C
+              </span>
+            )}
+            <button
+              onClick={() => setAddingFilament((v) => !v)}
+              title={lang === 'en' ? 'Add custom filament' : '新建自定义耗材'}
+              className="flex items-center gap-0.5 rounded-full bg-[#FFE3ED] px-2 py-0.5 text-[10px] font-bold text-[#FF4D8D] hover:bg-[#FFD1E2] cursor-pointer"
+            >
+              <Plus size={10} />
+              <span>{lang === 'en' ? 'New' : '自定义'}</span>
+            </button>
+          </div>
         </div>
+
+        {addingFilament && (
+          <div className="mb-2.5 space-y-2 rounded-xl border border-[#FFD1E2] bg-[#FFF5F8] p-2.5 text-[11px]">
+            <input
+              value={newFilName}
+              onChange={(e) => setNewFilName(e.target.value)}
+              placeholder="耗材名称"
+              className="kawaii-input w-full px-2 py-1 font-bold"
+            />
+            <div className="grid grid-cols-3 gap-1.5">
+              <select
+                value={newFilMat}
+                onChange={(e) => setNewFilMat(e.target.value as FilamentPreset['material'])}
+                className="kawaii-input px-1.5 py-1 font-semibold"
+              >
+                <option value="PLA">PLA</option>
+                <option value="PETG">PETG</option>
+                <option value="ABS">ABS</option>
+                <option value="ASA">ASA</option>
+                <option value="PA-CF">PA-CF</option>
+                <option value="TPU">TPU</option>
+              </select>
+              <input
+                type="number"
+                value={newFilNozzle}
+                onChange={(e) => setNewFilNozzle(clampNum(e.target.value, 170, 350, 220))}
+                title="喷嘴温度"
+                className="kawaii-input px-1.5 py-1 text-center font-bold"
+              />
+              <input
+                type="number"
+                value={newFilBed}
+                onChange={(e) => setNewFilBed(clampNum(e.target.value, 0, 120, 60))}
+                title="热床温度"
+                className="kawaii-input px-1.5 py-1 text-center font-bold"
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-1.5 font-semibold">
+                <span>{lang === 'en' ? 'Color' : '颜色'}</span>
+                <input
+                  type="color"
+                  value={newFilColor}
+                  onChange={(e) => setNewFilColor(e.target.value)}
+                  className="h-5 w-8 cursor-pointer rounded border-0 bg-transparent"
+                />
+              </label>
+              <button
+                onClick={async () => {
+                  await saveCustomFilament({
+                    id: `custom_fil_${Date.now()}`,
+                    name: newFilName.trim() || '自定义耗材',
+                    material: newFilMat,
+                    color: newFilColor,
+                    nozzleTemp: newFilNozzle,
+                    firstLayerNozzleTemp: newFilNozzle,
+                    bedTemp: newFilBed,
+                    firstLayerBedTemp: newFilBed,
+                    extrusionMultiplier: 0.98,
+                    density: 1.24,
+                    costPerKg: 99,
+                    fanMinSpeed: newFilMat === 'ABS' || newFilMat === 'PA-CF' ? 0 : 80,
+                    fanMaxSpeed: newFilMat === 'ABS' || newFilMat === 'PA-CF' ? 30 : 100,
+                    retractLength: 0.8,
+                    isCustom: true
+                  })
+                  setAddingFilament(false)
+                }}
+                className="kawaii-btn-primary px-3 py-1 text-[10px] font-bold cursor-pointer"
+              >
+                {lang === 'en' ? 'Save' : '保存耗材'}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="mb-2 flex flex-wrap gap-1.5">
           {filaments.map((f) => {
@@ -227,17 +330,28 @@ export const PrepareSidebar: React.FC = () => {
           })}
         </div>
 
-        <select
-          value={selectedFilamentId}
-          onChange={(e) => setSelectedFilament(e.target.value)}
-          className="kawaii-input w-full px-2.5 py-1.5 text-xs font-semibold"
-        >
-          {filaments.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-1">
+          <select
+            value={selectedFilamentId}
+            onChange={(e) => setSelectedFilament(e.target.value)}
+            className="kawaii-input flex-1 px-2.5 py-1.5 text-xs font-semibold"
+          >
+            {filaments.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.isCustom ? `★ ${f.name}` : f.name}
+              </option>
+            ))}
+          </select>
+          {activeFilament?.isCustom && (
+            <button
+              title={lang === 'en' ? 'Delete custom filament' : '删除该自定义耗材'}
+              onClick={() => deleteCustomFilament(activeFilament.id)}
+              className="rounded-xl p-1.5 text-[#D9467A] hover:bg-[#FFE3ED] cursor-pointer"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
+        </div>
       </section>
 
       {/* 3. Multi-Plate Object Tree */}
@@ -373,40 +487,202 @@ export const PrepareSidebar: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Process Settings (5 tabs) */}
+      {/* 4. Process Settings ([Global | Object] + 5 tabs) */}
       {process && (
         <section className="kawaii-card flex flex-col p-3">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-[#FF5C93]">⚙️ {t.process_global}</span>
-          </div>
-
-          <select
-            value={selectedProcessId}
-            onChange={(e) => setSelectedProcess(e.target.value)}
-            className="kawaii-input mb-2.5 w-full px-2.5 py-1.5 text-xs font-semibold"
-          >
-            {processes.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-
-          <div className="mb-3 grid grid-cols-5 gap-1 rounded-xl bg-[#FFF2F6] p-1">
-            {PROCESS_TABS.map((tab) => (
+            <div className="flex rounded-full bg-[#FFF2F6] p-0.5 text-[10px] font-extrabold">
               <button
-                key={tab.id}
-                onClick={() => setProcessTab(tab.id)}
-                className={`rounded-lg py-1 text-[11px] font-bold transition cursor-pointer ${
-                  processTab === tab.id
-                    ? 'bg-white text-[#FF5C93] shadow-xs'
+                onClick={() => setProcessScope('global')}
+                className={`rounded-full px-2.5 py-0.5 transition cursor-pointer ${
+                  processScope === 'global'
+                    ? 'bg-[#FF6B9D] text-white'
                     : 'text-[#8C6D7D] hover:text-[#FF5C93]'
                 }`}
               >
-                {t[tab.labelKey]}
+                {lang === 'en' ? 'Global' : '全局'}
               </button>
-            ))}
+              <button
+                onClick={() => setProcessScope('object')}
+                className={`rounded-full px-2.5 py-0.5 transition cursor-pointer ${
+                  processScope === 'object'
+                    ? 'bg-[#FF6B9D] text-white'
+                    : 'text-[#8C6D7D] hover:text-[#FF5C93]'
+                }`}
+              >
+                {lang === 'en' ? 'Object' : '对象'}
+              </button>
+            </div>
           </div>
+
+          {processScope === 'object' ? (
+            !selectedModel ? (
+              <div className="rounded-xl bg-[#FFF5F8] p-4 text-center text-xs text-[#8C6D7D]">
+                {lang === 'en'
+                  ? 'Select a model on the plate to override its individual settings.'
+                  : '请先在 3D 视图或对象列表中选中一个模型，即可为它单独覆盖参数。'}
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between rounded-xl bg-[#FFF0F6] px-2.5 py-1.5">
+                  <span className="truncate font-extrabold text-[#FF4D8D]">
+                    🧩 {selectedModel.name}
+                  </span>
+                  {selectedModel.overrides && (
+                    <button
+                      onClick={() => updateModelOverrides(selectedModel.id, undefined)}
+                      className="text-[10px] font-bold text-[#8C6D7D] hover:text-[#FF4D8D] cursor-pointer"
+                    >
+                      {lang === 'en' ? 'Reset' : '恢复全局'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#5C4150]">
+                    {lang === 'en' ? 'Wall Loops' : '墙层数'}
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={selectedModel.overrides?.perimeters ?? process.perimeters}
+                    onChange={(e) =>
+                      updateModelOverrides(selectedModel.id, {
+                        perimeters: clampNum(e.target.value, 1, 12, process.perimeters)
+                      })
+                    }
+                    className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#5C4150]">
+                    {lang === 'en' ? 'Infill Density (%)' : '填充密度 (%)'}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={selectedModel.overrides?.fillDensity ?? process.fillDensity}
+                    onChange={(e) =>
+                      updateModelOverrides(selectedModel.id, {
+                        fillDensity: clampNum(e.target.value, 0, 100, process.fillDensity)
+                      })
+                    }
+                    className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#5C4150]">
+                    {lang === 'en' ? 'Infill Pattern' : '填充图案'}
+                  </span>
+                  <select
+                    value={selectedModel.overrides?.fillPattern ?? process.fillPattern}
+                    onChange={(e) =>
+                      updateModelOverrides(selectedModel.id, {
+                        fillPattern: e.target.value as ProcessSettings['fillPattern']
+                      })
+                    }
+                    className="kawaii-input w-28 px-2 py-1 text-xs font-semibold"
+                  >
+                    <option value="gyroid">Gyroid</option>
+                    <option value="grid">Grid</option>
+                    <option value="cubic">Cubic</option>
+                    <option value="honeycomb">Honeycomb</option>
+                    <option value="rectilinear">Rectilinear</option>
+                    <option value="stars">Stars ✨</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="font-semibold text-[#5C4150]">
+                    {lang === 'en' ? 'Enable Support' : '单独启用支撑'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={selectedModel.overrides?.supportMaterial ?? process.supportMaterial}
+                    onChange={(e) =>
+                      updateModelOverrides(selectedModel.id, { supportMaterial: e.target.checked })
+                    }
+                    className="h-4 w-4"
+                  />
+                </label>
+              </div>
+            )
+          ) : (
+            <>
+              <div className="mb-2 flex items-center gap-1">
+                <select
+                  value={selectedProcessId}
+                  onChange={(e) => setSelectedProcess(e.target.value)}
+                  className="kawaii-input flex-1 px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  {processes.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.isCustom ? `★ ${p.name}` : p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  title={lang === 'en' ? 'Save as custom process preset' : '将当前参数另存为新工艺'}
+                  onClick={() => {
+                    setNewProcName(`${process.layerHeight}mm 自定义`)
+                    setSavingProcess((v) => !v)
+                  }}
+                  className="rounded-xl p-1.5 text-[#FF5C93] hover:bg-[#FFE3ED] cursor-pointer"
+                >
+                  <Save size={13} />
+                </button>
+                {baseProcess?.isCustom && (
+                  <button
+                    title={lang === 'en' ? 'Delete custom process' : '删除该自定义工艺'}
+                    onClick={() => deleteCustomProcess(baseProcess.id)}
+                    className="rounded-xl p-1.5 text-[#D9467A] hover:bg-[#FFE3ED] cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+
+              {savingProcess && (
+                <div className="mb-2.5 flex items-center gap-1.5">
+                  <input
+                    value={newProcName}
+                    onChange={(e) => setNewProcName(e.target.value)}
+                    placeholder="工艺预设名称"
+                    className="kawaii-input flex-1 px-2 py-1 text-xs font-bold"
+                  />
+                  <button
+                    onClick={async () => {
+                      await saveCustomProcess(newProcName)
+                      setSavingProcess(false)
+                    }}
+                    className="kawaii-btn-primary px-3 py-1 text-[11px] font-bold cursor-pointer"
+                  >
+                    {lang === 'en' ? 'Save' : '保存'}
+                  </button>
+                </div>
+              )}
+
+              <div className="mb-3 grid grid-cols-5 gap-1 rounded-xl bg-[#FFF2F6] p-1">
+                {PROCESS_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setProcessTab(tab.id)}
+                    className={`rounded-lg py-1 text-[11px] font-bold transition cursor-pointer ${
+                      processTab === tab.id
+                        ? 'bg-white text-[#FF5C93] shadow-xs'
+                        : 'text-[#8C6D7D] hover:text-[#FF5C93]'
+                    }`}
+                  >
+                    {t[tab.labelKey]}
+                  </button>
+                ))}
+              </div>
 
           <div className="space-y-2.5">
             {processTab === 'quality' && (
@@ -709,6 +985,8 @@ export const PrepareSidebar: React.FC = () => {
               </>
             )}
           </div>
+            </>
+          )}
         </section>
       )}
     </aside>

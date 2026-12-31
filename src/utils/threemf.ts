@@ -78,7 +78,8 @@ export async function buildPlate3mfBase64(
       positions,
       tx: printer.bedWidth / 2 + model.position[0],
       ty: printer.bedDepth / 2 + model.position[1],
-      tz: Math.max(0, model.position[2])
+      tz: Math.max(0, model.position[2]),
+      overrides: model.overrides
     })
   }
 
