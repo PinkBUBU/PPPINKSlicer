@@ -12,9 +12,15 @@ import {
   Wifi,
   WifiOff,
   Camera,
-  Gauge
+  Gauge,
+  Radar
 } from 'lucide-react'
-import type { PrinterDevice, PrinterProtocol, PrinterStatus } from '../../electron/shared'
+import type {
+  DiscoveredPrinter,
+  PrinterDevice,
+  PrinterProtocol,
+  PrinterStatus
+} from '../../electron/shared'
 import { useSlicerStore } from '../store/useSlicerStore'
 
 const DEVICES_KEY = 'pppink_printer_devices_v1'
@@ -49,6 +55,9 @@ export const DevicePage: React.FC = () => {
   const [status, setStatus] = useState<PrinterStatus | null>(null)
   const [polling, setPolling] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [discovered, setDiscovered] = useState<DiscoveredPrinter[]>([])
+  const [scanHint, setScanHint] = useState<string | null>(null)
 
   // Add device form
   const [newName, setNewName] = useState('我的打印机')
@@ -94,6 +103,49 @@ export const DevicePage: React.FC = () => {
     const timer = setInterval(() => refreshStatus(activeDevice), 4000)
     return () => clearInterval(timer)
   }, [activeDevice?.id, activeDevice?.host, activeDevice?.protocol, activeDevice?.apiKey])
+
+  const handleScanLan = async () => {
+    setScanning(true)
+    setScanHint(null)
+    try {
+      const list = await window.pppink.discoverLanPrinters(2500)
+      setDiscovered(list)
+      if (list.length === 0) {
+        setScanHint(
+          en
+            ? 'No mDNS printers found on LAN. You can still add by IP manually.'
+            : '局域网暂未发现支持 mDNS 的打印机，可点击「添加」手动填写 IP。'
+        )
+      } else {
+        setMascot('happy', en ? `Found ${list.length} LAN printer(s) 📡` : `在局域网发现了 ${list.length} 台打印机 📡`)
+      }
+    } catch {
+      setScanHint(en ? 'LAN scan unavailable in this network.' : '当前网络环境不支持 mDNS 广播扫描。')
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  const handleQuickAddDiscovered = (item: DiscoveredPrinter) => {
+    if (devices.some((d) => d.host === item.host)) {
+      const existing = devices.find((d) => d.host === item.host)
+      if (existing) setSelectedId(existing.id)
+      return
+    }
+    const created: PrinterDevice = {
+      id: `dev_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      name: item.name,
+      protocol: item.protocol,
+      host: item.host,
+      apiKey: '',
+      webcamUrl: ''
+    }
+    const next = [...devices, created]
+    setDevices(next)
+    saveDevices(next)
+    setSelectedId(created.id)
+    setMascot('happy', en ? `Added ${created.name} 🖨️` : `已一键添加「${created.name}」🖨️`)
+  }
 
   const handleAddDevice = (e: React.FormEvent) => {
     e.preventDefault()
@@ -163,18 +215,68 @@ export const DevicePage: React.FC = () => {
     <div className="flex h-full w-full overflow-hidden bg-[#FFF5F8]">
       {/* Left: Device List */}
       <aside className="flex w-72 shrink-0 flex-col gap-3 border-r-2 border-[#FFD6E5] bg-[#FFF9FB] p-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1">
           <span className="text-xs font-extrabold text-[#FF5C93]">
             🖨️ {en ? 'My Printers' : '我的设备'}
           </span>
-          <button
-            onClick={() => setAdding((v) => !v)}
-            className="flex items-center gap-1 rounded-full bg-[#FFE3ED] px-2.5 py-1 text-[11px] font-bold text-[#FF4D8D] hover:bg-[#FFD1E2] cursor-pointer"
-          >
-            <Plus size={12} />
-            <span>{en ? 'Add Printer' : '添加设备'}</span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleScanLan}
+              disabled={scanning}
+              title={en ? 'Auto-discover Moonraker / OctoPrint / PrusaLink via mDNS' : '通过 mDNS 自动扫描局域网打印机'}
+              className="flex items-center gap-1 rounded-full bg-[#EFFBF8] px-2 py-1 text-[11px] font-bold text-[#2F8F7B] hover:bg-[#D9F5EE] disabled:opacity-50 cursor-pointer"
+            >
+              <Radar size={12} className={scanning ? 'animate-spin' : ''} />
+              <span>{scanning ? (en ? 'Scanning' : '扫描中') : en ? 'Scan' : '扫描'}</span>
+            </button>
+            <button
+              onClick={() => setAdding((v) => !v)}
+              className="flex items-center gap-1 rounded-full bg-[#FFE3ED] px-2.5 py-1 text-[11px] font-bold text-[#FF4D8D] hover:bg-[#FFD1E2] cursor-pointer"
+            >
+              <Plus size={12} />
+              <span>{en ? 'Add' : '添加'}</span>
+            </button>
+          </div>
         </div>
+
+        {(discovered.length > 0 || scanHint) && (
+          <div className="rounded-2xl border border-[#BCEBE0] bg-[#EFFBF8] p-2.5 text-[11px]">
+            <div className="mb-1 flex items-center justify-between font-extrabold text-[#2F8F7B]">
+              <span>📡 {en ? 'LAN Discovery (mDNS)' : '局域网发现 (mDNS)'}</span>
+              <button
+                onClick={() => {
+                  setDiscovered([])
+                  setScanHint(null)
+                }}
+                className="text-[10px] font-bold text-[#6D8F87] hover:text-[#2F8F7B] cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            {scanHint && <div className="text-[10px] text-[#5C7A73]">{scanHint}</div>}
+            <div className="space-y-1.5">
+              {discovered.map((d) => (
+                <div
+                  key={d.host}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-1.5 shadow-2xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-extrabold text-[#4A3540]">{d.name}</div>
+                    <div className="truncate text-[10px] text-[#8C6D7D]">
+                      {d.protocol.toUpperCase()} · {d.host}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleQuickAddDiscovered(d)}
+                    className="shrink-0 rounded-full bg-[#FF6B9D] px-2.5 py-0.5 text-[10px] font-bold text-white hover:brightness-105 cursor-pointer"
+                  >
+                    {en ? 'Add' : '添加'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {adding && (
           <form onSubmit={handleAddDevice} className="kawaii-card space-y-2 p-3 text-xs">

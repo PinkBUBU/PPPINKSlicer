@@ -17,6 +17,7 @@ import type {
 import { arrangeModelsAcrossPlates } from '../utils/autoArrange'
 import { getRotatedModelBounds } from '../utils/geometryBounds'
 import { splitGeometryAtHeight } from '../utils/meshCut'
+import { computeAutoOrient, splitConnectedComponents } from '../utils/meshOps'
 import { buildPlate3mfBase64, buildProject3mfBase64 } from '../utils/threemf'
 import {
   base64ToArrayBuffer,
@@ -197,6 +198,8 @@ interface SlicerState {
   resetProcessField: <K extends keyof ProcessSettings>(key: K) => void
   updateModelOverrides: (modelId: string, patch: ObjectProcessOverrides | undefined) => void
   cutModelAtHeight: (modelId: string, cutHeightMm: number, keep: 'both' | 'lower' | 'upper') => void
+  splitModelIntoObjects: (modelId: string) => void
+  autoOrientModel: (modelId: string) => void
 
   // Multi-plate actions
   addPlate: () => void
@@ -646,6 +649,93 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
           ? `已在 Z=${cutHeightMm.toFixed(1)}mm 处一分为二啦 ✂️`
           : `切割完成！已保留选中部分 ✂️`
     }))
+  },
+
+  splitModelIntoObjects: (modelId) => {
+    const state = get()
+    const active = state.plates.find((p) => p.id === state.activePlateId)
+    const target = active?.models.find((m) => m.id === modelId)
+    if (!target) return
+    const geo = getCachedGeometry(modelId)
+    if (!geo) return
+
+    const parts = splitConnectedComponents(geo)
+    if (parts.length <= 1) {
+      parts.forEach((p) => p.geometry.dispose())
+      set({
+        mascotMood: 'idle',
+        mascotMessage:
+          state.lang === 'en'
+            ? 'This model is already a single connected shell 🧩'
+            : '这个模型已经是单一连通体，无需拆分哦 🧩'
+      })
+      return
+    }
+
+    const palette = ['#FF8FB1', '#7DD3C0', '#B8A4FF', '#FFC078', '#74C0FC', '#FFA8A8']
+    const baseName = target.name.replace(/\.[^.]+$/, '')
+    const now = Date.now()
+    const nextModels: PlateModel[] = parts.map((part, idx) => {
+      const partId = `${target.id}_part_${idx + 1}_${now}`
+      setCachedGeometry(partId, part.geometry)
+      return {
+        ...target,
+        id: partId,
+        name: `${baseName}_${idx + 1}.stl`,
+        size: part.size,
+        color: palette[idx % palette.length],
+        position: [
+          +(target.position[0] + part.offsetBedXY[0] * target.scale[0]).toFixed(2),
+          +(target.position[1] + part.offsetBedXY[1] * target.scale[2]).toFixed(2),
+          0
+        ]
+      }
+    })
+
+    removeCachedGeometry(modelId)
+    set((s) => ({
+      plates: s.plates.map((p) =>
+        p.id === s.activePlateId
+          ? {
+              ...p,
+              sliceResult: null,
+              models: [...p.models.filter((m) => m.id !== modelId), ...nextModels]
+            }
+          : p
+      ),
+      selectedModelId: nextModels[0].id,
+      mascotMood: 'happy',
+      mascotMessage:
+        s.lang === 'en'
+          ? `Split into ${nextModels.length} independent objects 🧩`
+          : `已成功拆分为 ${nextModels.length} 个独立对象啦 🧩`
+    }))
+  },
+
+  autoOrientModel: (modelId) => {
+    const state = get()
+    const active = state.plates.find((p) => p.id === state.activePlateId)
+    const target = active?.models.find((m) => m.id === modelId)
+    if (!target) return
+    const geo = getCachedGeometry(modelId)
+    if (!geo) return
+
+    const res = computeAutoOrient(geo)
+    state.updateModel(
+      modelId,
+      {
+        rotation: res.rotation,
+        position: [target.position[0], target.position[1], 0]
+      },
+      true
+    )
+    set({
+      mascotMood: 'happy',
+      mascotMessage:
+        state.lang === 'en'
+          ? `Auto-oriented for minimal overhangs (${res.overhangArea} mm² overhang, ${res.bedContactArea} mm² bed contact) 🧭`
+          : `已自动调整至最少悬垂朝向（悬垂 ${res.overhangArea} mm²，贴床 ${res.bedContactArea} mm²）🧭`
+    })
   },
 
   updateProcessField: (key, value) => {

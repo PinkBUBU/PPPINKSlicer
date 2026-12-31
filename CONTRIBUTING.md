@@ -1,24 +1,37 @@
-# Contributing to PPPINKSlicer
+# Contributing to PPPINKSlicer 🍡
 
 Thank you for your interest in contributing to **PPPINKSlicer**!
 
 ## Development Setup
 
-1. Install **Node.js 20+** and **PrusaSlicer 2.6+**.
-2. Clone the repository and install dependencies:
+1. Install **Node.js 22+** (Node 24 recommended) and **PrusaSlicer** (for local CLI slicing).
+2. Clone and install dependencies:
    ```bash
+   git clone https://github.com/PinkBUBU/PPPINKSlicer.git
+   cd PPPINKSlicer
    npm install
    ```
-3. Start development mode:
+3. Start in development mode:
    ```bash
    npm run dev
    ```
-4. Before submitting a Pull Request, make sure typecheck and build pass:
-   ```bash
-   npm run typecheck
-   npm run build
-   ```
+
+## Running Checks Before Opening a PR
+
+All pull requests must pass unit tests, TypeScript checks, and production bundling:
+
+```bash
+npm test
+npm run typecheck
+npm run build
+```
+
+## Contributing a Printer Preset
+
+1. Open **Printer Manager** inside PPPINKSlicer and build or import your printer profile.
+2. Export it as `.pppink-printer.json` or add an entry to `electron/presets.ts`.
+3. Submit a PR or open a **Submit a Printer Preset** issue!
 
 ## License
 
-All contributions are licensed under **GNU AGPL-3.0**.
+By contributing, you agree that your contributions will be licensed under **AGPL-3.0-only** (compatible with PrusaSlicer).

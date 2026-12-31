@@ -11,6 +11,8 @@ import {
   ArrowDownToLine,
   Ruler,
   Scissors,
+  Compass,
+  Puzzle,
   Trash2
 } from 'lucide-react'
 import { MESSAGES } from '../i18n/translations'
@@ -38,6 +40,8 @@ export const PrepareToolbar: React.FC = () => {
   const autoArrangePlates = useSlicerStore((s) => s.autoArrangePlates)
   const updateModel = useSlicerStore((s) => s.updateModel)
   const cutModelAtHeight = useSlicerStore((s) => s.cutModelAtHeight)
+  const splitModelIntoObjects = useSlicerStore((s) => s.splitModelIntoObjects)
+  const autoOrientModel = useSlicerStore((s) => s.autoOrientModel)
   const clearActivePlate = useSlicerStore((s) => s.clearActivePlate)
   const setMascot = useSlicerStore((s) => s.setMascot)
 
@@ -215,6 +219,26 @@ export const PrepareToolbar: React.FC = () => {
         >
           <Scissors size={13} />
           <span>{lang === 'en' ? 'Cut' : '切割'}</span>
+        </button>
+
+        <button
+          onClick={() => selectedModel && splitModelIntoObjects(selectedModel.id)}
+          disabled={!selectedModel}
+          title={lang === 'en' ? 'Split into Objects (connected shells)' : '按连通壳体拆分为独立对象'}
+          className="flex items-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold text-[#6D5260] hover:bg-[#FFE3ED] hover:text-[#FF4D8D] disabled:opacity-40 cursor-pointer"
+        >
+          <Puzzle size={13} />
+          <span>{lang === 'en' ? 'Split' : '拆分'}</span>
+        </button>
+
+        <button
+          onClick={() => selectedModel && autoOrientModel(selectedModel.id)}
+          disabled={!selectedModel}
+          title={lang === 'en' ? 'Auto-Orient (minimize overhangs)' : '智能自动摆放最优朝向'}
+          className="flex items-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold text-[#6D5260] hover:bg-[#EFFBF8] hover:text-[#2F8F7B] disabled:opacity-40 cursor-pointer"
+        >
+          <Compass size={13} />
+          <span>{lang === 'en' ? 'Orient' : '自动摆放'}</span>
         </button>
 
         <button

@@ -164,6 +164,15 @@ export interface PrinterDevice {
   webcamUrl: string
 }
 
+export interface DiscoveredPrinter {
+  name: string
+  protocol: PrinterProtocol
+  host: string
+  ip: string
+  port: number
+  source: 'mdns'
+}
+
 export interface PrinterStatus {
   online: boolean
   state: string // idle | printing | paused | error | offline

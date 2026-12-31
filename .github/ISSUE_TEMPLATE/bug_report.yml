@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report a slicing, 3D viewport, or UI issue in PPPINKSlicer
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: PPPINKSlicer & PrusaSlicer CLI Version
+      placeholder: e.g. PPPINKSlicer v1.0.0 / PrusaSlicer 2.9.8
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Import model ...
+        2. Select printer ...
+        3. Click Slice ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Slicer Log / Error Output (Optional)
+      render: text

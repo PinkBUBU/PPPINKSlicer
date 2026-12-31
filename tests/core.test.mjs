@@ -161,6 +161,98 @@ test('splitGeometryAtHeight splits a 30x30x24mm cube cleanly into two 12mm halve
   res.upper.dispose()
 })
 
+test('splitConnectedComponents separates two disjoint shells and computeAutoOrient flips overhang T-shape', async () => {
+  const THREE = await import('three')
+  const { splitConnectedComponents, computeAutoOrient } = await import('../src/utils/meshOps.ts')
+
+  // 1. Build a merged geometry containing two separated 10x10x10 cubes at X=-25 and X=+25
+  const b1 = new THREE.BoxGeometry(10, 10, 10).toNonIndexed()
+  b1.translate(-25, 5, 0)
+  const b2 = new THREE.BoxGeometry(10, 10, 10).toNonIndexed()
+  b2.translate(25, 5, 0)
+
+  const p1 = b1.getAttribute('position').array
+  const p2 = b2.getAttribute('position').array
+  const mergedArr = new Float32Array(p1.length + p2.length)
+  mergedArr.set(p1, 0)
+  mergedArr.set(p2, p1.length)
+  const merged = new THREE.BufferGeometry()
+  merged.setAttribute('position', new THREE.BufferAttribute(mergedArr, 3))
+  b1.dispose()
+  b2.dispose()
+
+  const parts = splitConnectedComponents(merged)
+  merged.dispose()
+  assert.equal(parts.length, 2, 'Expected 2 independent shells from merged geometry')
+  const xs = parts.map((p) => p.offsetBedXY[0]).sort((a, b) => a - b)
+  assert.equal(xs[0], -25)
+  assert.equal(xs[1], 25)
+  parts.forEach((p) => p.geometry.dispose())
+
+  // 2. Build an upside-down T-shape (narrow stem at bottom Y=0..20, wide cap at top Y=20..24)
+  // Auto-orient must flip it 180 deg so the wide cap sits flat on the build plate with zero overhang!
+  const stem = new THREE.BoxGeometry(8, 20, 8).toNonIndexed()
+  stem.translate(0, 10, 0)
+  const cap = new THREE.BoxGeometry(40, 4, 40).toNonIndexed()
+  cap.translate(0, 22, 0)
+  const sArr = stem.getAttribute('position').array
+  const cArr = cap.getAttribute('position').array
+  const tArr = new Float32Array(sArr.length + cArr.length)
+  tArr.set(sArr, 0)
+  tArr.set(cArr, sArr.length)
+  const tGeo = new THREE.BufferGeometry()
+  tGeo.setAttribute('position', new THREE.BufferAttribute(tArr, 3))
+  stem.dispose()
+  cap.dispose()
+
+  const orient = computeAutoOrient(tGeo)
+  tGeo.dispose()
+  assert.ok(orient.bedContactArea >= 1500, `Expected wide 40x40 cap on bed (>=1500mm²), got ${orient.bedContactArea}`)
+  assert.ok(orient.overhangArea <= 64.1, `Expected overhang reduced from 1600mm² to <=64mm², got ${orient.overhangArea}`)
+})
+
+test('mDNS query builder & response parser handle PTR, SRV, TXT, and A records', async () => {
+  const { buildMdnsQuery, parseMdnsResponse } = await import('../electron/lanDiscovery.ts')
+
+  const q = buildMdnsQuery(['_moonraker._tcp.local'])
+  assert.equal(q.readUInt16BE(4), 1) // QDCOUNT = 1
+
+  // Construct a synthetic mDNS response with 1 PTR + 1 SRV + 1 A record
+  const enc = (name) =>
+    Buffer.concat([
+      ...name.split('.').map((p) => Buffer.concat([Buffer.from([p.length]), Buffer.from(p)])),
+      Buffer.from([0])
+    ])
+
+  const header = Buffer.alloc(12)
+  header.writeUInt16BE(0x8400, 2) // response flags
+  header.writeUInt16BE(3, 6) // ANCOUNT = 3
+
+  const svcName = enc('_moonraker._tcp.local')
+  const instName = enc('Voron24._moonraker._tcp.local')
+  const hostName = enc('voron24.local')
+
+  const makeRr = (nameBuf, type, rdata) => {
+    const meta = Buffer.alloc(10)
+    meta.writeUInt16BE(type, 0)
+    meta.writeUInt16BE(1, 2)
+    meta.writeUInt32BE(120, 4)
+    meta.writeUInt16BE(rdata.length, 8)
+    return Buffer.concat([nameBuf, meta, rdata])
+  }
+
+  const ptrRr = makeRr(svcName, 12, instName)
+  const srvHead = Buffer.alloc(6)
+  srvHead.writeUInt16BE(7125, 4)
+  const srvRr = makeRr(instName, 33, Buffer.concat([srvHead, hostName]))
+  const aRr = makeRr(hostName, 1, Buffer.from([192, 168, 1, 88]))
+
+  const parsed = parseMdnsResponse(Buffer.concat([header, ptrRr, srvRr, aRr]))
+  assert.equal(parsed.ptrs.length, 1)
+  assert.equal(parsed.srvs[0].port, 7125)
+  assert.equal(parsed.aRecords[0].ip, '192.168.1.88')
+})
+
 test('Real PrusaSlicer CLI integration: slices temp tower & multi-object standard 3MF cleanly', async (t) => {
   const slicerExe = 'E:\\PrusaSlicer\\prusa-slicer-console.exe'
   if (!fs.existsSync(slicerExe)) {

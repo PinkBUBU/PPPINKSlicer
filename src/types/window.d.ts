@@ -1,6 +1,7 @@
 import type {
   CalibrationGenerated,
   CalibrationRequest,
+  DiscoveredPrinter,
   FilamentPreset,
   PrinterDevice,
   PrinterPreset,
@@ -43,6 +44,7 @@ export interface PPPinkApi {
   openProject3mf: (
     directPath?: string
   ) => Promise<{ filePath: string; base64: string; is3mf: boolean } | null>
+  discoverLanPrinters: (timeoutMs?: number) => Promise<DiscoveredPrinter[]>
   getPrinterStatus: (device: PrinterDevice) => Promise<PrinterStatus>
   sendPrinterGcode: (
     device: PrinterDevice,

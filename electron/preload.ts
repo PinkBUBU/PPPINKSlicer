@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   CalibrationGenerated,
   CalibrationRequest,
+  DiscoveredPrinter,
   FilamentPreset,
   PrinterDevice,
   PrinterPreset,
@@ -60,6 +61,8 @@ const api = {
     directPath?: string
   ): Promise<{ filePath: string; base64: string; is3mf: boolean } | null> =>
     ipcRenderer.invoke('project:open-3mf', directPath),
+  discoverLanPrinters: (timeoutMs?: number): Promise<DiscoveredPrinter[]> =>
+    ipcRenderer.invoke('printer:discover', timeoutMs),
   getPrinterStatus: (device: PrinterDevice): Promise<PrinterStatus> =>
     ipcRenderer.invoke('printer:status', device),
   sendPrinterGcode: (

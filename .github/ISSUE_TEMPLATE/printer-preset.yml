@@ -1,0 +1,46 @@
+name: Submit a Printer Preset
+description: Request or contribute a new 3D printer preset for PPPINKSlicer
+title: "[Printer Preset]: "
+labels: ["printer-preset", "enhancement"]
+body:
+  - type: input
+    id: printer_name
+    attributes:
+      label: Printer Brand & Model
+      placeholder: e.g. Bambu Lab A1 mini / Voron Trident 300 / RatRig V-Core 4
+    validations:
+      required: true
+  - type: dropdown
+    id: kinematics
+    attributes:
+      label: Kinematics
+      options:
+        - CoreXY
+        - Bedslinger (Cartesian)
+        - Delta (Circular Bed)
+    validations:
+      required: true
+  - type: input
+    id: build_volume
+    attributes:
+      label: Build Volume (X × Y × Z mm, or Diameter × Z for Delta)
+      placeholder: e.g. 256 × 256 × 256
+    validations:
+      required: true
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Firmware / G-code Flavor
+      options:
+        - klipper
+        - marlin2
+        - reprapfirmware
+        - marlin
+    validations:
+      required: true
+  - type: textarea
+    id: preset_json
+    attributes:
+      label: Exported `.pppink-printer.json` or PrusaSlicer `.ini` (Optional)
+      description: You can export your custom printer directly from PPPINKSlicer's Printer Manager and paste the JSON here.
+      render: json

@@ -26,6 +26,7 @@ import {
   sendPrinterGcode,
   uploadAndPrintGcode
 } from './printers'
+import { discoverLanPrinters } from './lanDiscovery'
 import { generateCalibrationModel } from './calibration'
 import type {
   CalibrationRequest,
@@ -261,6 +262,7 @@ app.whenReady().then(() => {
   })
 
   // Printer device network handlers
+  ipcMain.handle('printer:discover', (_event, timeoutMs?: number) => discoverLanPrinters(timeoutMs))
   ipcMain.handle('printer:status', (_event, device: PrinterDevice) => getPrinterStatus(device))
   ipcMain.handle('printer:gcode', (_event, device: PrinterDevice, gcode: string) =>
     sendPrinterGcode(device, gcode)
