@@ -1,13 +1,15 @@
 import React from 'react'
-import { Sparkles, FolderOpen, Layers, FilePlus2, Clock } from 'lucide-react'
+import { Sparkles, FolderOpen, Layers, FilePlus2, Clock, Settings2 } from 'lucide-react'
 import { MESSAGES } from '../i18n/translations'
 import { useSlicerStore } from '../store/useSlicerStore'
 import { isPppinkProject3mf, loadModelFromPath } from '../viewer/modelLoader'
 
 export const HomePage: React.FC = () => {
   const printers = useSlicerStore((s) => s.printers)
+  const enabledPrinterIds = useSlicerStore((s) => s.enabledPrinterIds)
   const selectedPrinterId = useSlicerStore((s) => s.selectedPrinterId)
   const setSelectedPrinter = useSlicerStore((s) => s.setSelectedPrinter)
+  const setPrinterManagerOpen = useSlicerStore((s) => s.setPrinterManagerOpen)
   const setActiveTab = useSlicerStore((s) => s.setActiveTab)
   const addModel = useSlicerStore((s) => s.addModel)
   const newProject = useSlicerStore((s) => s.newProject)
@@ -115,36 +117,52 @@ export const HomePage: React.FC = () => {
 
         {/* Printer Picker Cards */}
         <div>
-          <h2 className="mb-3 text-sm font-extrabold text-[#FF5C93]">🖨️ {t.choose_printer}</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-[#FF5C93]">🖨️ {t.choose_printer}</h2>
+            <button
+              onClick={() => setPrinterManagerOpen(true)}
+              className="flex items-center gap-1.5 rounded-full bg-[#FFE3ED] px-3.5 py-1.5 text-xs font-extrabold text-[#FF4D8D] hover:bg-[#FFD1E2] cursor-pointer"
+            >
+              <Settings2 size={13} />
+              <span>
+                {lang === 'en'
+                  ? `All ${printers.length} Printers / Add Custom`
+                  : `管理全部 ${printers.length} 款机型 / 添加自定义`}
+              </span>
+            </button>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {printers.map((p) => {
-              const active = p.id === selectedPrinterId
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => {
-                    setSelectedPrinter(p.id)
-                    setActiveTab('prepare')
-                  }}
-                  className={`kawaii-card p-4 text-left transition hover:-translate-y-0.5 cursor-pointer ${
-                    active ? 'ring-2 ring-[#FF5C93] bg-[#FFF5F9]' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-[#FFE3ED] px-2.5 py-0.5 text-[10px] font-extrabold text-[#FF4D8D]">
-                      {p.series} 系列
-                    </span>
-                    <span className="text-[11px] font-bold text-[#2F8F7B]">{p.tag}</span>
-                  </div>
-                  <div className="mt-2 text-sm font-extrabold text-[#4A3540]">
-                    {p.name.replace(' 0.4 nozzle', '')}
-                  </div>
-                  <div className="mt-1 text-xs text-[#8C6D7D]">
-                    热床 {p.bedWidth}×{p.bedDepth}×{p.bedHeight} mm · 0.4mm 喷嘴
-                  </div>
-                </button>
-              )
-            })}
+            {printers
+              .filter((p) => p.isCustom || enabledPrinterIds.includes(p.id) || p.id === selectedPrinterId)
+              .map((p) => {
+                const active = p.id === selectedPrinterId
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      setSelectedPrinter(p.id)
+                      setActiveTab('prepare')
+                    }}
+                    className={`kawaii-card p-4 text-left transition hover:-translate-y-0.5 cursor-pointer ${
+                      active ? 'ring-2 ring-[#FF5C93] bg-[#FFF5F9]' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-full bg-[#FFE3ED] px-2.5 py-0.5 text-[10px] font-extrabold text-[#FF4D8D]">
+                        {p.brand}
+                      </span>
+                      <span className="text-[11px] font-bold text-[#2F8F7B]">{p.tag}</span>
+                    </div>
+                    <div className="mt-2 text-sm font-extrabold text-[#4A3540]">{p.name}</div>
+                    <div className="mt-1 text-xs text-[#8C6D7D]">
+                      {p.bedShape === 'circular'
+                        ? `圆形 Ø${p.bedWidth}×${p.bedHeight} mm`
+                        : `${p.bedWidth}×${p.bedDepth}×${p.bedHeight} mm`}{' '}
+                      · {p.nozzleDiameter}mm
+                    </div>
+                  </button>
+                )
+              })}
           </div>
         </div>
       </div>

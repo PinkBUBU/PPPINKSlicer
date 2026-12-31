@@ -1,7 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import { BAMBU_FILAMENTS, BAMBU_PRINTERS, BAMBU_PROCESSES } from './presets'
+import { BAMBU_FILAMENTS, BAMBU_PROCESSES, MAINSTREAM_PRINTERS } from './presets'
+import {
+  loadCustomPrinters,
+  parsePrusaIniToPrinter,
+  saveCustomPrinters
+} from './customPrinters'
 import {
   cancelActiveSlice,
   cleanupTempSliceDirs,
@@ -16,7 +21,7 @@ import {
   uploadAndPrintGcode
 } from './printers'
 import { generateCalibrationModel } from './calibration'
-import type { CalibrationRequest, PrinterDevice, SliceRequest } from './shared'
+import type { CalibrationRequest, PrinterDevice, PrinterPreset, SliceRequest } from './shared'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -73,11 +78,71 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('slicer:get-presets', () => {
+    const customPrinters = loadCustomPrinters(app.getPath('userData'))
     return {
-      printers: BAMBU_PRINTERS,
+      printers: [...MAINSTREAM_PRINTERS, ...customPrinters],
       filaments: BAMBU_FILAMENTS,
       processes: BAMBU_PROCESSES
     }
+  })
+
+  ipcMain.handle('custom-printer:save', (_event, printer: PrinterPreset) => {
+    const userData = app.getPath('userData')
+    const current = loadCustomPrinters(userData)
+    const clean: PrinterPreset = { ...printer, isCustom: true }
+    const idx = current.findIndex((p) => p.id === clean.id)
+    const next = idx >= 0 ? current.map((p, i) => (i === idx ? clean : p)) : [...current, clean]
+    saveCustomPrinters(userData, next)
+    return [...MAINSTREAM_PRINTERS, ...next]
+  })
+
+  ipcMain.handle('custom-printer:delete', (_event, printerId: string) => {
+    const userData = app.getPath('userData')
+    const next = loadCustomPrinters(userData).filter((p) => p.id !== printerId)
+    saveCustomPrinters(userData, next)
+    return [...MAINSTREAM_PRINTERS, ...next]
+  })
+
+  ipcMain.handle('custom-printer:import', async () => {
+    const res = await dialog.showOpenDialog({
+      title: '导入打印机预设 (.ini / .json)',
+      filters: [
+        { name: '打印机配置 (*.ini, *.json)', extensions: ['ini', 'json'] },
+        { name: 'PrusaSlicer / OrcaSlicer INI (*.ini)', extensions: ['ini'] },
+        { name: 'PPPINKSlicer JSON (*.json)', extensions: ['json'] }
+      ],
+      properties: ['openFile']
+    })
+    if (res.canceled || res.filePaths.length === 0) return null
+    const filePath = res.filePaths[0]
+    const raw = fs.readFileSync(filePath, 'utf-8')
+    let imported: PrinterPreset
+    if (filePath.toLowerCase().endsWith('.json')) {
+      const parsed = JSON.parse(raw) as PrinterPreset
+      imported = {
+        ...parsed,
+        id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        isCustom: true
+      }
+    } else {
+      imported = parsePrusaIniToPrinter(raw, path.basename(filePath))
+    }
+    const userData = app.getPath('userData')
+    const next = [...loadCustomPrinters(userData), imported]
+    saveCustomPrinters(userData, next)
+    return { imported, printers: [...MAINSTREAM_PRINTERS, ...next] }
+  })
+
+  ipcMain.handle('custom-printer:export', async (_event, printer: PrinterPreset) => {
+    const safeName = printer.name.replace(/[\\/:*?"<>|]/g, '_')
+    const res = await dialog.showSaveDialog({
+      title: '导出打印机预设',
+      defaultPath: `${safeName}.pppink-printer.json`,
+      filters: [{ name: 'PPPINKSlicer 打印机预设 (*.json)', extensions: ['json'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    fs.writeFileSync(res.filePath, JSON.stringify(printer, null, 2), 'utf-8')
+    return res.filePath
   })
 
   ipcMain.handle('slicer:slice', async (_event, request: SliceRequest) => {

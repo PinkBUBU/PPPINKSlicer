@@ -65,8 +65,25 @@ body {
 
 :root[data-theme='dark'] .bg-\[\#FFF2F6\],
 :root[data-theme='dark'] .bg-\[\#FFF0F5\],
-:root[data-theme='dark'] .bg-\[\#FFF0F6\] {
+:root[data-theme='dark'] .bg-\[\#FFF0F6\],
+:root[data-theme='dark'] .bg-\[\#FFE3ED\] {
   background-color: var(--pink-light) !important;
+}
+
+:root[data-theme='dark'] .bg-\[\#EFFBF8\] {
+  background-color: #1f3b36 !important;
+  color: #a8ede0 !important;
+}
+
+:root[data-theme='dark'] .bg-\[\#FFF2D6\],
+:root[data-theme='dark'] .bg-\[\#FFFBEB\] {
+  background-color: #3d311c !important;
+  color: #ffe299 !important;
+}
+
+:root[data-theme='dark'] .bg-\[\#FFF0F0\] {
+  background-color: #422028 !important;
+  color: #ff99a8 !important;
 }
 
 :root[data-theme='dark'] .text-\[\#4A3540\],

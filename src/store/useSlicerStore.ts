@@ -14,9 +14,11 @@ import type {
   TabId
 } from '../../electron/shared'
 import { arrangeModelsAcrossPlates } from '../utils/autoArrange'
+import { getRotatedModelBounds } from '../utils/geometryBounds'
 import { buildPlate3mfBase64, buildProject3mfBase64 } from '../utils/threemf'
 import {
   base64ToArrayBuffer,
+  cloneCachedGeometry,
   loadModelFromPath,
   parseStlBufferToGeometry,
   removeCachedGeometry,
@@ -31,8 +33,50 @@ export type LangMode = 'zh' | 'en'
 const RECENT_KEY = 'pppink_recent_projects_v1'
 const SLICER_PATH_KEY = 'pppink_slicer_exe_v1'
 const FILAMENT_OVERRIDES_KEY = 'pppink_filament_overrides_v1'
+const ENABLED_PRINTERS_KEY = 'pppink_enabled_printers_v1'
+const LAST_SELECTION_KEY = 'pppink_last_selection_v1'
 const MACARON_COLORS = ['#FF8FB1', '#7DD3C0', '#FFE08A', '#C3B1E1', '#89CFF0', '#FFB085']
 let sliceAbortRequested = false
+
+const DEFAULT_ENABLED_PRINTERS = [
+  'bambu_h2d',
+  'bambu_p1s',
+  'bambu_a1_mini',
+  'prusa_core_one',
+  'creality_k2_plus',
+  'elegoo_centauri_carbon',
+  'qidi_plus4',
+  'anycubic_kobra_s1',
+  'voron_24_300'
+]
+
+function loadEnabledPrinters(): string[] {
+  try {
+    const raw = localStorage.getItem(ENABLED_PRINTERS_KEY)
+    const parsed = raw ? (JSON.parse(raw) as string[]) : null
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_ENABLED_PRINTERS
+  } catch {
+    return DEFAULT_ENABLED_PRINTERS
+  }
+}
+
+function loadLastSelection(): { printerId?: string; filamentId?: string; processId?: string; nozzle?: number } {
+  try {
+    const raw = localStorage.getItem(LAST_SELECTION_KEY)
+    return raw ? JSON.parse(raw) : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveLastSelection(patch: { printerId?: string; filamentId?: string; processId?: string; nozzle?: number }): void {
+  try {
+    const next = { ...loadLastSelection(), ...patch }
+    localStorage.setItem(LAST_SELECTION_KEY, JSON.stringify(next))
+  } catch {
+    // ignore
+  }
+}
 
 function loadFilamentOverrides(): Record<string, Partial<FilamentPreset>> {
   try {
@@ -105,6 +149,9 @@ interface SlicerState {
   processes: ProcessSettings[]
 
   selectedPrinterId: string
+  selectedNozzle: number
+  enabledPrinterIds: string[]
+  printerManagerOpen: boolean
   selectedFilamentId: string
   selectedProcessId: string
   process: ProcessSettings | null
@@ -128,6 +175,13 @@ interface SlicerState {
   initApp: () => Promise<void>
   selectSlicerExe: () => Promise<void>
   setSelectedPrinter: (id: string) => void
+  setSelectedNozzle: (mm: number) => void
+  toggleEnabledPrinter: (id: string) => void
+  setPrinterManagerOpen: (open: boolean) => void
+  saveCustomPrinter: (printer: PrinterPreset) => Promise<void>
+  deleteCustomPrinter: (id: string) => Promise<void>
+  importCustomPrinter: () => Promise<void>
+  exportCustomPrinter: (printer: PrinterPreset) => Promise<void>
   setBedPlate: (plateType: BedPlateType) => void
   setSelectedFilament: (id: string) => void
   updateSelectedFilament: (patch: Partial<FilamentPreset>) => void
@@ -187,9 +241,12 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   filaments: [],
   processes: [],
 
-  selectedPrinterId: 'bambu_p1s',
-  selectedFilamentId: 'bambu_pla_sakura',
-  selectedProcessId: '0.20_standard',
+  selectedPrinterId: loadLastSelection().printerId || 'bambu_p1s',
+  selectedNozzle: loadLastSelection().nozzle || 0.4,
+  enabledPrinterIds: loadEnabledPrinters(),
+  printerManagerOpen: false,
+  selectedFilamentId: loadLastSelection().filamentId || 'pla_sakura',
+  selectedProcessId: loadLastSelection().processId || '0.20_standard',
   process: null,
 
   plates: [firstPlate],
@@ -241,21 +298,32 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
       window.pppink.getPresets()
     ])
     const defaultProcess =
-      presets.processes.find((p) => p.id === '0.20_standard') ?? presets.processes[0] ?? null
+      presets.processes.find((p) => p.id === get().selectedProcessId) ??
+      presets.processes.find((p) => p.id === '0.20_standard') ??
+      presets.processes[0] ??
+      null
     const overrides = loadFilamentOverrides()
     const mergedFilaments = presets.filaments.map((f) =>
       overrides[f.id] ? { ...f, ...overrides[f.id] } : f
     )
+    const validPrinterId = presets.printers.some((p) => p.id === get().selectedPrinterId)
+      ? get().selectedPrinterId
+      : (presets.printers[0]?.id ?? 'bambu_p1s')
+    const validFilamentId = mergedFilaments.some((f) => f.id === get().selectedFilamentId)
+      ? get().selectedFilamentId
+      : (mergedFilaments[0]?.id ?? 'pla_sakura')
 
     set({
       slicerEnv: env,
       printers: presets.printers,
       filaments: mergedFilaments,
       processes: presets.processes,
+      selectedPrinterId: validPrinterId,
+      selectedFilamentId: validFilamentId,
       process: defaultProcess ? { ...defaultProcess } : null,
       mascotMood: env.found ? 'idle' : 'sad',
       mascotMessage: env.found
-        ? `PrusaSlicer ${env.version} 已就绪！导入模型就可以切片啦 🌸`
+        ? `PrusaSlicer ${env.version} 已就绪！支持 ${presets.printers.length} 款主流与自定义机型 🌸`
         : '还没找到 PrusaSlicer，点右上角指定一下路径吧～'
     })
   },
@@ -278,15 +346,108 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
 
   setSelectedPrinter: (id) => {
     const printer = get().printers.find((p) => p.id === id)
+    const nextNozzle = printer?.nozzleDiameter ?? 0.4
+    saveLastSelection({ printerId: id, nozzle: nextNozzle })
+    set((state) => {
+      const enabled = state.enabledPrinterIds.includes(id)
+        ? state.enabledPrinterIds
+        : [...state.enabledPrinterIds, id]
+      localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(enabled))
+      return {
+        selectedPrinterId: id,
+        selectedNozzle: nextNozzle,
+        enabledPrinterIds: enabled,
+        plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
+        mascotMood: 'idle',
+        mascotMessage: printer
+          ? `已切换到 ${printer.name}（${printer.bedShape === 'circular' ? `Ø${printer.bedWidth}mm` : `${printer.bedWidth}×${printer.bedDepth}mm`}）🎀`
+          : state.mascotMessage
+      }
+    })
+  },
+
+  setSelectedNozzle: (mm) => {
+    saveLastSelection({ nozzle: mm })
     set((state) => ({
-      selectedPrinterId: id,
-      // Switching printer invalidates previous plate G-code so stale bed/machine G-code is never exported
-      plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
-      mascotMood: 'idle',
-      mascotMessage: printer
-        ? `已切换到 ${printer.name}（${printer.bedWidth}×${printer.bedDepth}mm）🎀`
-        : state.mascotMessage
+      selectedNozzle: mm,
+      plates: state.plates.map((p) => ({ ...p, sliceResult: null }))
     }))
+  },
+
+  toggleEnabledPrinter: (id) => {
+    set((state) => {
+      const exists = state.enabledPrinterIds.includes(id)
+      if (exists && state.enabledPrinterIds.length <= 1) return state
+      const next = exists
+        ? state.enabledPrinterIds.filter((x) => x !== id)
+        : [...state.enabledPrinterIds, id]
+      localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(next))
+      return { enabledPrinterIds: next }
+    })
+  },
+
+  setPrinterManagerOpen: (printerManagerOpen) => set({ printerManagerOpen }),
+
+  saveCustomPrinter: async (printer) => {
+    const updatedList = await window.pppink.saveCustomPrinter(printer)
+    set((state) => {
+      const enabled = state.enabledPrinterIds.includes(printer.id)
+        ? state.enabledPrinterIds
+        : [...state.enabledPrinterIds, printer.id]
+      localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(enabled))
+      saveLastSelection({ printerId: printer.id, nozzle: printer.nozzleDiameter })
+      return {
+        printers: updatedList,
+        enabledPrinterIds: enabled,
+        selectedPrinterId: printer.id,
+        selectedNozzle: printer.nozzleDiameter,
+        plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
+        mascotMood: 'happy',
+        mascotMessage: `自定义打印机「${printer.name}」已保存并切换 ✨`
+      }
+    })
+  },
+
+  deleteCustomPrinter: async (id) => {
+    const updatedList = await window.pppink.deleteCustomPrinter(id)
+    set((state) => {
+      const nextSelected =
+        state.selectedPrinterId === id ? (updatedList[0]?.id ?? 'bambu_p1s') : state.selectedPrinterId
+      const nextEnabled = state.enabledPrinterIds.filter((x) => x !== id)
+      localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(nextEnabled))
+      return {
+        printers: updatedList,
+        enabledPrinterIds: nextEnabled.length > 0 ? nextEnabled : DEFAULT_ENABLED_PRINTERS,
+        selectedPrinterId: nextSelected,
+        mascotMessage: '已删除该自定义打印机'
+      }
+    })
+  },
+
+  importCustomPrinter: async () => {
+    const res = await window.pppink.importCustomPrinter()
+    if (!res) return
+    set((state) => {
+      const enabled = [...state.enabledPrinterIds, res.imported.id]
+      localStorage.setItem(ENABLED_PRINTERS_KEY, JSON.stringify(enabled))
+      saveLastSelection({ printerId: res.imported.id, nozzle: res.imported.nozzleDiameter })
+      return {
+        printers: res.printers,
+        enabledPrinterIds: enabled,
+        selectedPrinterId: res.imported.id,
+        selectedNozzle: res.imported.nozzleDiameter,
+        plates: state.plates.map((p) => ({ ...p, sliceResult: null })),
+        mascotMood: 'happy',
+        mascotMessage: `已成功导入自定义打印机「${res.imported.name}」🎉`
+      }
+    })
+  },
+
+  exportCustomPrinter: async (printer) => {
+    const saved = await window.pppink.exportCustomPrinter(printer)
+    if (saved) {
+      set({ mascotMood: 'happy', mascotMessage: `打印机配置已导出，可以分享给社区啦 🎁` })
+    }
   },
 
   setBedPlate: (bedPlate) => {
@@ -298,6 +459,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   },
 
   setSelectedFilament: (id) => {
+    saveLastSelection({ filamentId: id })
     const fil = get().filaments.find((f) => f.id === id)
     set((state) => ({
       selectedFilamentId: id,
@@ -329,6 +491,7 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
   setSelectedProcess: (id) => {
     const base = get().processes.find((p) => p.id === id)
     if (base) {
+      saveLastSelection({ processId: id })
       set((state) => ({
         selectedProcessId: id,
         process: { ...base },
@@ -644,12 +807,16 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
     const orig = active?.models.find((m) => m.id === id)
     if (!orig || !active) return
     const nextColor = MACARON_COLORS[active.models.length % MACARON_COLORS.length]
+    const bounds = getRotatedModelBounds(orig)
+    const offsetStep = Math.max(25, Math.round(bounds.width + 10))
+    const newId = `${orig.id}_copy_${Date.now()}`
+    cloneCachedGeometry(orig.id, newId)
     const copy: PlateModel = {
       ...orig,
-      id: `${orig.id}_copy_${Date.now()}`,
+      id: newId,
       name: `${orig.name} (副本)`,
       color: nextColor,
-      position: [orig.position[0] + 35, orig.position[1], orig.position[2]]
+      position: [orig.position[0] + offsetStep, orig.position[1], orig.position[2]]
     }
     get().addModel(copy)
   },
@@ -719,9 +886,13 @@ export const useSlicerStore = create<SlicerState>((set, get) => ({
           (await buildPlate3mfBase64(visibleModels, printer)) ?? undefined
         if (sliceAbortRequested) break
 
+        const effectivePrinter: PrinterPreset = {
+          ...printer,
+          nozzleDiameter: state.selectedNozzle || printer.nozzleDiameter
+        }
         const result = await window.pppink.slice({
           executablePath: state.slicerEnv.executablePath,
-          printer,
+          printer: effectivePrinter,
           bedPlate: plate.bedPlate,
           filament,
           process: state.process,

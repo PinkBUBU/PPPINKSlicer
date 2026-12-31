@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import { TopBar } from './components/TopBar'
 import { Mascot } from './components/Mascot'
+import { PrinterManagerModal } from './components/PrinterManagerModal'
 import { HomePage } from './pages/HomePage'
 import { PreparePage } from './pages/PreparePage'
 import { ProjectPage } from './pages/ProjectPage'
@@ -34,6 +35,7 @@ export const App: React.FC = () => {
         {activeTab === 'calibration' && <CalibrationPage />}
       </div>
       <Mascot />
+      <PrinterManagerModal />
     </div>
   )
 }

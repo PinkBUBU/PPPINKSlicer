@@ -2,27 +2,51 @@ export type TabId = 'home' | 'prepare' | 'preview' | 'device' | 'project' | 'cal
 
 export type BedPlateType = 'textured_pei' | 'smooth_pei' | 'cool_plate' | 'engineering'
 
+export type PrinterBrand =
+  | 'Bambu Lab'
+  | 'Prusa'
+  | 'Creality'
+  | 'Elegoo'
+  | 'QIDI'
+  | 'Anycubic'
+  | 'FlashForge'
+  | 'Voron & DIY'
+  | 'Custom'
+
+export type PrinterKinematics = 'corexy' | 'bedslinger' | 'delta'
+export type BedShapeType = 'rectangular' | 'circular'
+
 export interface PrinterPreset {
   id: string
   name: string
-  series: 'A1' | 'P1' | 'X1'
+  brand: PrinterBrand
+  series: string
+  kinematics: PrinterKinematics
+  bedShape: BedShapeType
+  originCenter?: boolean
+  extruderCount: 1 | 2
   nozzleDiameter: number
-  bedWidth: number
-  bedDepth: number
+  nozzleOptions: number[]
+  bedWidth: number // For circular beds, equals bed diameter
+  bedDepth: number // For circular beds, equals bed diameter
   bedHeight: number
-  gcodeFlavor: 'marlin2' | 'klipper'
+  maxNozzleTemp: number
+  maxBedTemp: number
+  chamberTempMax: number
+  gcodeFlavor: 'marlin2' | 'klipper' | 'reprapfirmware' | 'marlin'
   maxSpeed: number
   maxAccel: number
   bedOffsetTemp: Record<BedPlateType, number>
   startGcode: string
   endGcode: string
   tag: string
+  isCustom?: boolean
 }
 
 export interface FilamentPreset {
   id: string
   name: string
-  material: 'PLA' | 'PETG' | 'ABS' | 'TPU'
+  material: 'PLA' | 'PETG' | 'ABS' | 'ASA' | 'PA-CF' | 'TPU'
   color: string
   nozzleTemp: number
   firstLayerNozzleTemp: number

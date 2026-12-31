@@ -3,6 +3,7 @@ import type {
   CalibrationGenerated,
   CalibrationRequest,
   PrinterDevice,
+  PrinterPreset,
   PrinterStatus,
   SliceProgress,
   SliceRequest,
@@ -16,6 +17,16 @@ const api = {
   selectSlicerExe: (): Promise<SlicerEnvInfo | null> =>
     ipcRenderer.invoke('slicer:select-exe'),
   getPresets: () => ipcRenderer.invoke('slicer:get-presets'),
+  saveCustomPrinter: (printer: PrinterPreset): Promise<PrinterPreset[]> =>
+    ipcRenderer.invoke('custom-printer:save', printer),
+  deleteCustomPrinter: (printerId: string): Promise<PrinterPreset[]> =>
+    ipcRenderer.invoke('custom-printer:delete', printerId),
+  importCustomPrinter: (): Promise<{
+    imported: PrinterPreset
+    printers: PrinterPreset[]
+  } | null> => ipcRenderer.invoke('custom-printer:import'),
+  exportCustomPrinter: (printer: PrinterPreset): Promise<string | null> =>
+    ipcRenderer.invoke('custom-printer:export', printer),
   slice: (request: SliceRequest): Promise<SliceResult> =>
     ipcRenderer.invoke('slicer:slice', request),
   cancelSlice: (): Promise<boolean> => ipcRenderer.invoke('slicer:cancel'),

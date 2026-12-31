@@ -99,6 +99,51 @@ test('generateCalibrationModel outputs valid STL and real layer G-code for all 3
   assert.match(pa.beforeLayerGcode, /M900 K0\.10/)
 })
 
+test('Mainstream printer library (8 brands, 25+ models), spiral vase safety, and custom .ini import', async () => {
+  const { MAINSTREAM_PRINTERS, BAMBU_FILAMENTS, BAMBU_PROCESSES } = await import('../electron/presets.ts')
+  const { generateConfigIni } = await import('../electron/slicer.ts')
+  const { parsePrusaIniToPrinter } = await import('../electron/customPrinters.ts')
+
+  assert.ok(MAINSTREAM_PRINTERS.length >= 25, `Expected >=25 mainstream printers, got ${MAINSTREAM_PRINTERS.length}`)
+  const brands = new Set(MAINSTREAM_PRINTERS.map((p) => p.brand))
+  assert.ok(brands.size >= 8, `Expected >=8 brands, got ${brands.size}`)
+  assert.ok(MAINSTREAM_PRINTERS.some((p) => p.id === 'bambu_h2d'))
+  assert.ok(MAINSTREAM_PRINTERS.some((p) => p.id === 'prusa_core_one'))
+  assert.ok(MAINSTREAM_PRINTERS.some((p) => p.id === 'creality_k2_plus'))
+  assert.ok(MAINSTREAM_PRINTERS.some((p) => p.id === 'elegoo_centauri_carbon'))
+  assert.ok(MAINSTREAM_PRINTERS.some((p) => p.id === 'qidi_plus4'))
+
+  // Spiral vase mode must force 1 wall, 0 top layers, 0% infill, and disable supports!
+  const vaseProc = { ...BAMBU_PROCESSES[3], spiralVase: true, supportMaterial: true }
+  const vaseIni = generateConfigIni(MAINSTREAM_PRINTERS[0], 'textured_pei', BAMBU_FILAMENTS[0], vaseProc)
+  assert.match(vaseIni, /spiral_vase = 1/)
+  assert.match(vaseIni, /perimeters = 1/)
+  assert.match(vaseIni, /top_solid_layers = 0/)
+  assert.match(vaseIni, /fill_density = 0%/)
+  assert.match(vaseIni, /support_material = 0/)
+  assert.match(vaseIni, /machine_max_acceleration_x = 20000/)
+
+  // Custom .ini parser (including circular bed detection)
+  const imported = parsePrusaIniToPrinter(
+    [
+      'printer_model = My Custom Klipper',
+      'bed_shape = 0x0,310x0,310x310,0x310',
+      'max_print_height = 400',
+      'nozzle_diameter = 0.6',
+      'gcode_flavor = klipper',
+      'machine_max_acceleration_x = 18000'
+    ].join('\n'),
+    'fallback.ini'
+  )
+  assert.equal(imported.name, 'My Custom Klipper')
+  assert.equal(imported.bedWidth, 310)
+  assert.equal(imported.bedHeight, 400)
+  assert.equal(imported.nozzleDiameter, 0.6)
+  assert.equal(imported.gcodeFlavor, 'klipper')
+  assert.equal(imported.maxAccel, 18000)
+  assert.equal(imported.isCustom, true)
+})
+
 test('Real PrusaSlicer CLI integration: slices temp tower & multi-object standard 3MF cleanly', async (t) => {
   const slicerExe = 'E:\\PrusaSlicer\\prusa-slicer-console.exe'
   if (!fs.existsSync(slicerExe)) {

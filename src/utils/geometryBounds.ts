@@ -93,10 +93,21 @@ export function getRotatedModelBounds(
 
 export function isModelOutOfBounds(
   model: Pick<PlateModel, 'position' | 'size' | 'rotation' | 'scale'>,
-  printer: Pick<PrinterPreset, 'bedWidth' | 'bedDepth'>,
+  printer: Pick<PrinterPreset, 'bedWidth' | 'bedDepth'> & { bedShape?: 'rectangular' | 'circular' },
   geometry?: THREE.BufferGeometry
 ): boolean {
   const b = getRotatedModelBounds(model, geometry)
+  if (printer.bedShape === 'circular') {
+    const r = printer.bedWidth / 2 + 0.5
+    const xs = [model.position[0] + b.minX, model.position[0] + b.maxX]
+    const ys = [model.position[1] + b.minYBed, model.position[1] + b.maxYBed]
+    for (const x of xs) {
+      for (const y of ys) {
+        if (Math.hypot(x, y) > r) return true
+      }
+    }
+    return false
+  }
   const halfW = printer.bedWidth / 2 + 0.5
   const halfD = printer.bedDepth / 2 + 0.5
   return (

@@ -58,32 +58,57 @@ const SinglePlateBed: React.FC<{
   plate: PrintPlate
   offsetX: number
   isActive: boolean
+  isDark: boolean
   onSelectPlate: () => void
-}> = ({ printer, plate, offsetX, isActive, onSelectPlate }) => {
-  const { bedWidth: w, bedDepth: d, bedHeight: h } = printer
+}> = ({ printer, plate, offsetX, isActive, isDark, onSelectPlate }) => {
+  const { bedWidth: w, bedDepth: d, bedHeight: h, bedShape } = printer
+  const isCircular = bedShape === 'circular'
 
   const gridLines = useMemo(() => {
     const pts: number[] = []
     const step = 16
     const halfW = w / 2
     const halfD = d / 2
-    for (let x = -halfW; x <= halfW + 0.01; x += step) {
-      pts.push(x, 0.15, -halfD, x, 0.15, halfD)
-    }
-    for (let z = -halfD; z <= halfD + 0.01; z += step) {
-      pts.push(-halfW, 0.15, z, halfW, 0.15, z)
+    if (isCircular) {
+      const r = halfW
+      // Crosshairs + concentric rings for circular Delta beds
+      pts.push(-r, 0.15, 0, r, 0.15, 0, 0, 0.15, -r, 0, 0.15, r)
+      for (let rad = step * 2; rad <= r; rad += step * 2) {
+        const segs = 48
+        for (let i = 0; i < segs; i++) {
+          const a1 = (i / segs) * Math.PI * 2
+          const a2 = ((i + 1) / segs) * Math.PI * 2
+          pts.push(
+            Math.cos(a1) * rad,
+            0.15,
+            Math.sin(a1) * rad,
+            Math.cos(a2) * rad,
+            0.15,
+            Math.sin(a2) * rad
+          )
+        }
+      }
+    } else {
+      for (let x = -halfW; x <= halfW + 0.01; x += step) {
+        pts.push(x, 0.15, -halfD, x, 0.15, halfD)
+      }
+      for (let z = -halfD; z <= halfD + 0.01; z += step) {
+        pts.push(-halfW, 0.15, z, halfW, 0.15, z)
+      }
     }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     return geo
-  }, [w, d])
+  }, [w, d, isCircular])
 
   const volumeEdges = useMemo(() => {
-    const box = new THREE.BoxGeometry(w, h, d)
-    const edges = new THREE.EdgesGeometry(box)
-    box.dispose()
+    const shapeGeo = isCircular
+      ? new THREE.CylinderGeometry(w / 2, w / 2, h, 36, 1, true)
+      : new THREE.BoxGeometry(w, h, d)
+    const edges = new THREE.EdgesGeometry(shapeGeo)
+    shapeGeo.dispose()
     return edges
-  }, [w, h, d])
+  }, [w, h, d, isCircular])
 
   useEffect(() => {
     return () => {
@@ -92,44 +117,73 @@ const SinglePlateBed: React.FC<{
     }
   }, [gridLines, volumeEdges])
 
+  const bedSurfaceColor = isDark
+    ? isActive
+      ? '#3D2947'
+      : '#2E2036'
+    : isActive
+      ? '#FFE3ED'
+      : '#F8ECF0'
+  const rimColor = isDark
+    ? isActive
+      ? '#FF7AA8'
+      : '#553C63'
+    : isActive
+      ? '#FF8FB1'
+      : '#E2C6D0'
+
   return (
     <group position={[offsetX, 0, 0]}>
-      {/* PEI bed */}
-      <RoundedBox
-        args={[w, 4, d]}
-        radius={3}
-        smoothness={4}
-        position={[0, -2.05, 0]}
-        receiveShadow
-        onClick={(e) => {
-          e.stopPropagation()
-          onSelectPlate()
-        }}
-      >
-        <meshStandardMaterial
-          color={isActive ? '#FFE3ED' : '#F8ECF0'}
-          roughness={0.65}
-          metalness={0.05}
-        />
-      </RoundedBox>
-
-      {/* Outer rim */}
-      <mesh position={[0, -2.2, 0]}>
-        <boxGeometry args={[w + 6, 3.6, d + 6]} />
-        <meshStandardMaterial color={isActive ? '#FF8FB1' : '#E2C6D0'} roughness={0.5} />
-      </mesh>
-
-      {/* Front handle tab */}
-      <RoundedBox args={[58, 3.8, 12]} radius={2} smoothness={4} position={[0, -2.05, d / 2 + 6]}>
-        <meshStandardMaterial color={isActive ? '#FF6B9D' : '#D9B6C3'} roughness={0.45} />
-      </RoundedBox>
+      {/* PEI bed (Circular or Rectangular) */}
+      {isCircular ? (
+        <>
+          <mesh
+            position={[0, -2.05, 0]}
+            receiveShadow
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelectPlate()
+            }}
+          >
+            <cylinderGeometry args={[w / 2, w / 2, 4, 64]} />
+            <meshStandardMaterial color={bedSurfaceColor} roughness={0.65} metalness={0.05} />
+          </mesh>
+          <mesh position={[0, -2.2, 0]}>
+            <cylinderGeometry args={[w / 2 + 3, w / 2 + 3, 3.6, 64]} />
+            <meshStandardMaterial color={rimColor} roughness={0.5} />
+          </mesh>
+        </>
+      ) : (
+        <>
+          <RoundedBox
+            args={[w, 4, d]}
+            radius={3}
+            smoothness={4}
+            position={[0, -2.05, 0]}
+            receiveShadow
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelectPlate()
+            }}
+          >
+            <meshStandardMaterial color={bedSurfaceColor} roughness={0.65} metalness={0.05} />
+          </RoundedBox>
+          <mesh position={[0, -2.2, 0]}>
+            <boxGeometry args={[w + 6, 3.6, d + 6]} />
+            <meshStandardMaterial color={rimColor} roughness={0.5} />
+          </mesh>
+          <RoundedBox args={[58, 3.8, 12]} radius={2} smoothness={4} position={[0, -2.05, d / 2 + 6]}>
+            <meshStandardMaterial color={isActive ? '#FF6B9D' : rimColor} roughness={0.45} />
+          </RoundedBox>
+        </>
+      )}
 
       {/* Grid */}
       <lineSegments geometry={gridLines}>
         <lineBasicMaterial
-          color={isActive ? '#FF9EBF' : '#D9B8C4'}
+          color={isActive ? '#FF9EBF' : '#9B7D8A'}
           transparent
-          opacity={isActive ? 0.58 : 0.35}
+          opacity={isActive ? 0.55 : 0.3}
         />
       </lineSegments>
 
@@ -142,9 +196,9 @@ const SinglePlateBed: React.FC<{
 
       {/* 100% Offline Plate Label */}
       <OfflinePlateLabel
-        text={`${plate.name}${plate.locked ? ' 🔒' : ''} · ${w}×${d}mm`}
-        color={isActive ? '#FF4D8D' : '#9B7D8A'}
-        position={[0, 0.35, d / 2 - 12]}
+        text={`${plate.name}${plate.locked ? ' 🔒' : ''} · ${isCircular ? `Ø${w}mm` : `${w}×${d}mm`}`}
+        color={isActive ? '#FF5C93' : '#9B7D8A'}
+        position={[0, 0.35, d / 2 - 14]}
       />
     </group>
   )
@@ -400,6 +454,7 @@ export const PlateViewport: React.FC = () => {
                   plate={plate}
                   offsetX={offsetX}
                   isActive={isActive}
+                  isDark={theme === 'dark'}
                   onSelectPlate={() => {
                     if (!measureMode) selectPlate(plate.id)
                   }}

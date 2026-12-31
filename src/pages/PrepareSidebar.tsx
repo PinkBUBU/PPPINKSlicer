@@ -11,12 +11,13 @@ import {
   Lock,
   Unlock,
   ArrowRightLeft,
+  Settings2,
   X
 } from 'lucide-react'
 import type { BedPlateType, ProcessSettings } from '../../electron/shared'
 import { MESSAGES, type MessageKey } from '../i18n/translations'
 import { useSlicerStore } from '../store/useSlicerStore'
-import { cloneCachedGeometry, removeCachedGeometry } from '../viewer/modelLoader'
+import { removeCachedGeometry } from '../viewer/modelLoader'
 
 type ProcessTab = 'quality' | 'strength' | 'speed' | 'support' | 'others'
 
@@ -42,8 +43,12 @@ export const PrepareSidebar: React.FC = () => {
   const clearPlateCalibrationGcode = useSlicerStore((s) => s.clearPlateCalibrationGcode)
 
   const printers = useSlicerStore((s) => s.printers)
+  const enabledPrinterIds = useSlicerStore((s) => s.enabledPrinterIds)
   const selectedPrinterId = useSlicerStore((s) => s.selectedPrinterId)
+  const selectedNozzle = useSlicerStore((s) => s.selectedNozzle)
   const setSelectedPrinter = useSlicerStore((s) => s.setSelectedPrinter)
+  const setSelectedNozzle = useSlicerStore((s) => s.setSelectedNozzle)
+  const setPrinterManagerOpen = useSlicerStore((s) => s.setPrinterManagerOpen)
   const setBedPlate = useSlicerStore((s) => s.setBedPlate)
 
   const filaments = useSlicerStore((s) => s.filaments)
@@ -68,11 +73,20 @@ export const PrepareSidebar: React.FC = () => {
   const removeModel = useSlicerStore((s) => s.removeModel)
   const duplicateModel = useSlicerStore((s) => s.duplicateModel)
 
+  const visiblePrinters = printers.filter(
+    (p) => p.isCustom || enabledPrinterIds.includes(p.id) || p.id === selectedPrinterId
+  )
   const activePlate = plates.find((p) => p.id === activePlateId)
   const baseProcess = processes.find((p) => p.id === selectedProcessId)
   const activePrinter = printers.find((p) => p.id === selectedPrinterId)
   const activeFilament = filaments.find((f) => f.id === selectedFilamentId)
   const totalModels = plates.reduce((s, p) => s + p.models.length, 0)
+
+  const clampNum = (raw: string, min: number, max: number, fallback: number): number => {
+    const n = Number(raw)
+    if (!Number.isFinite(n)) return fallback
+    return Math.min(max, Math.max(min, n))
+  }
 
   const isModified = <K extends keyof ProcessSettings>(key: K) => {
     if (!baseProcess || !process) return false
@@ -100,18 +114,20 @@ export const PrepareSidebar: React.FC = () => {
 
   return (
     <aside className="flex h-full w-[336px] shrink-0 flex-col gap-3 overflow-y-auto border-r-2 border-[#FFD6E5] bg-[#FFF9FB] p-3">
-      {/* 1. Printer & Bed Plate Card */}
+      {/* 1. Printer, Nozzle & Bed Plate Card */}
       <section className="kawaii-card p-3">
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#FF5C93]">
             <Printer size={14} />
             <span>{t.printer}</span>
           </div>
-          {activePrinter && (
-            <span className="rounded-full bg-[#FFE3ED] px-2 py-0.5 text-[10px] font-bold text-[#FF4D8D]">
-              {activePrinter.tag} · {activePrinter.bedWidth}³
-            </span>
-          )}
+          <button
+            onClick={() => setPrinterManagerOpen(true)}
+            className="flex items-center gap-1 rounded-full bg-[#FFE3ED] px-2.5 py-0.5 text-[10px] font-extrabold text-[#FF4D8D] hover:bg-[#FFD1E2] cursor-pointer"
+          >
+            <Settings2 size={11} />
+            <span>{lang === 'en' ? 'Manage / Custom' : '机型库 / 自定义'}</span>
+          </button>
         </div>
 
         <select
@@ -119,12 +135,39 @@ export const PrepareSidebar: React.FC = () => {
           onChange={(e) => setSelectedPrinter(e.target.value)}
           className="kawaii-input w-full px-2.5 py-2 text-xs font-semibold"
         >
-          {printers.map((p) => (
+          {visiblePrinters.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}
+              {p.isCustom ? `★ ${p.name}` : p.name}
             </option>
           ))}
         </select>
+
+        {activePrinter && (
+          <div className="mt-2 flex items-center justify-between gap-1 text-[10px]">
+            <span className="font-bold text-[#8C6D7D]">
+              {activePrinter.bedShape === 'circular'
+                ? `Ø${activePrinter.bedWidth}×${activePrinter.bedHeight}mm`
+                : `${activePrinter.bedWidth}×${activePrinter.bedDepth}×${activePrinter.bedHeight}mm`}
+            </span>
+            <div className="flex items-center gap-1">
+              {(activePrinter.nozzleOptions?.length ? activePrinter.nozzleOptions : [0.2, 0.4, 0.6, 0.8]).map(
+                (n) => (
+                  <button
+                    key={n}
+                    onClick={() => setSelectedNozzle(n)}
+                    className={`rounded-full px-1.5 py-0.5 font-bold cursor-pointer ${
+                      Math.abs(selectedNozzle - n) < 0.01
+                        ? 'bg-[#FF6B9D] text-white'
+                        : 'bg-[#FFF0F5] text-[#7A5969] hover:bg-[#FFE3ED]'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        )}
 
         {activePlate && (
           <div className="mt-2.5">
@@ -302,16 +345,7 @@ export const PrepareSidebar: React.FC = () => {
                           onClick={(e) => {
                             e.stopPropagation()
                             if (!isPlateActive) selectPlate(plate.id)
-                            const before =
-                              useSlicerStore
-                                .getState()
-                                .plates.find((p) => p.id === plate.id)?.models.length ?? 0
                             duplicateModel(m.id)
-                            const afterPlate = useSlicerStore
-                              .getState()
-                              .plates.find((p) => p.id === plate.id)
-                            const added = afterPlate?.models[before]
-                            if (added) cloneCachedGeometry(m.id, added.id)
                           }}
                           className="rounded-lg p-1 text-[#8C6D7D] hover:bg-[#FFE3ED] hover:text-[#FF5C93] cursor-pointer"
                         >
@@ -385,7 +419,9 @@ export const PrepareSidebar: React.FC = () => {
                     min={0.06}
                     max={0.32}
                     value={process.layerHeight}
-                    onChange={(e) => updateProcessField('layerHeight', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField('layerHeight', clampNum(e.target.value, 0.04, 0.6, 0.2))
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -397,7 +433,12 @@ export const PrepareSidebar: React.FC = () => {
                     min={0.1}
                     max={0.36}
                     value={process.firstLayerHeight}
-                    onChange={(e) => updateProcessField('firstLayerHeight', Number(e.target.value))}
+                    onChange={(e) =>
+                      updateProcessField(
+                        'firstLayerHeight',
+                        clampNum(e.target.value, 0.08, 0.6, 0.2)
+                      )
+                    }
                     className="kawaii-input w-20 px-2 py-1 text-right text-xs font-bold"
                   />
                 </div>
@@ -658,6 +699,13 @@ export const PrepareSidebar: React.FC = () => {
                     className="h-4 w-4"
                   />
                 </label>
+                {process.spiralVase && (
+                  <div className="rounded-xl bg-[#FFF2D6] px-2.5 py-1.5 text-[10px] font-bold text-[#8A5A00]">
+                    {lang === 'en'
+                      ? 'Vase mode auto-sets: 1 wall, 0 top layers, 0% infill, supports off.'
+                      : '花瓶模式已自动联动：1 墙、0 顶层、0% 填充、自动关闭支撑。'}
+                  </div>
+                )}
               </>
             )}
           </div>
